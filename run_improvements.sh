@@ -1,8 +1,9 @@
 #!/bin/bash
 # The improvement runs of the Model Improvement Study, after run_models.sh's paper runs: first the reference runs
 # (the paper's search, rerun on this machine), then every new variant, then the learning curves, the ensemble, the
-# validation against xgboost/<features>_tuned and the figures. A step whose result is already there is skipped, so a
-# stopped batch continues where it was. Logs: data/04_data_mining/<selection>/logs/<step>.log
+# validation against xgboost/<features>_tuned, the figures and the keep-or-drop decision on every change (decide.py).
+# A step whose result is already there is skipped, so a stopped batch continues where it was.
+# Logs: data/04_data_mining/<selection>/logs/<step>.log
 #
 #   bash run_improvements.sh
 #   DEVICE=cuda bash run_improvements.sh                  # XGBoost on an NVIDIA GPU
