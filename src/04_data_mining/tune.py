@@ -1,7 +1,8 @@
 """Hyperparameter search of a method on the held-out games, then a refit of the best settings as a normal run.
 
 Usage:  uv run python -m src.04_data_mining.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
-            [--objective log_loss] [--search paper|improved] [--fresh] [--tune-moves N] [--cv K]
+            [--objective log_loss] [--search paper|improved] [--space paper|wide] [--monotone] [--fresh]
+            [--tune-moves N] [--cv K]
             [--params-from SELECTION] [--refit-lr-factor F] [--check-counts] [--device cpu|cuda]
             [--max-games N] [--name NAME]
 
@@ -18,6 +19,9 @@ The refit: --refit-lr-factor 0.5 refits the best settings at half the learning r
 or child weight in moves means something else there: --check-counts refits with these as tuned, times the square
 root of the ratio of moves and times the ratio, and keeps the best on the held-out games. --device cuda runs XGBoost
 on an NVIDIA GPU, in the trials and the refit.
+
+--space wide also searches each method's WIDE settings (e.g. XGBoost's gamma), which stay at values that change
+nothing otherwise. --monotone fits the boosting models with the monotone constraints of monotone.py.
 """
 import argparse
 import importlib
@@ -46,14 +50,22 @@ def method_module(method):
     return importlib.import_module(f"src.04_data_mining.{method}.train")
 
 
-def suggest(trial, mod, sampler):
+def space_of(mod, space="paper"):
+    """The settings a search tries and their ranges: the method's SPACE, plus its WIDE settings for --space wide."""
+    out = dict(mod.SPACE)
+    if space == "wide":
+        out.update(getattr(mod, "WIDE", {}))
+    return out
+
+
+def suggest(trial, mod, sampler, space="paper"):
     """The settings of one trial, from GRID or from the ranges in SPACE."""
     params = {}
     if sampler == "grid":
         for k, values in mod.GRID.items():
             params[k] = trial.suggest_categorical(k, values)
         return params
-    for k, spec in mod.SPACE.items():
+    for k, spec in space_of(mod, space).items():
         if spec[0] == "float":
             params[k] = trial.suggest_float(k, spec[1], spec[2], log=spec[3])
         elif spec[0] == "int":
@@ -75,21 +87,22 @@ def trial_table(study, mod):
     return pd.DataFrame(rows)
 
 
-def starting_points(method, feature_set, name):
+def starting_points(method, feature_set, name, space="paper"):
     """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run."""
     mod = method_module(method)
-    points = [{k: v for k, v in mod.DEFAULTS.items() if k in mod.SPACE}]
+    searched = space_of(mod, space)
+    points = [{k: v for k, v in mod.DEFAULTS.items() if k in searched}]
     earlier = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
     if name != f"{feature_set}_tuned" and earlier.exists():
         params = json.loads(earlier.read_text(encoding="utf-8"))["params"]
-        point = {k: v for k, v in params.items() if k in mod.SPACE}
+        point = {k: v for k, v in params.items() if k in searched}
         if point not in points:
             points.append(point)
     return points
 
 
 def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, search="paper", storage=None,
-         enqueue=(), options=None):
+         enqueue=(), options=None, space="paper"):
     """Run the trials (the ones still missing, if the study in storage has some already); return the best settings
     (with the defaults) and the table of trials. options go to every fit but are not searched (fit_options)."""
     import optuna
@@ -109,17 +122,18 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, sear
         pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=getattr(mod, "PRUNE_WARMUP", 0))
     direction = "minimize" if objective in LOWER_IS_BETTER else "maximize"
     study = optuna.create_study(direction=direction, sampler=optuna_sampler, pruner=pruner, storage=storage,
-                                study_name=f"{method}-{search}-{sampler}-{objective}", load_if_exists=True)
+                                study_name=study_name(method, search, space, sampler, objective), load_if_exists=True)
     if improved and not study.trials:
         for point in enqueue:
             study.enqueue_trial(point)
     reports = improved and "report" in inspect.signature(mod.fit).parameters
+    searched = space_of(mod, space)
     y_valid = target(valid)
 
     def run_trial(trial):
         t0 = time.time()
         params = dict(mod.DEFAULTS)
-        params.update(suggest(trial, mod, sampler))
+        params.update(suggest(trial, mod, sampler, space))
         progress = {}
         if reports:
             def report(step, value):
@@ -147,7 +161,7 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, sear
 
         shown = []
         for k, v in params.items():
-            if k in mod.SPACE or k in mod.GRID:
+            if k in searched or k in mod.GRID:
                 shown.append(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}")
         text = ", ".join(shown)
         for k, v in m.info.items():
@@ -187,16 +201,28 @@ def refit_settings(best, mod, lr_factor=1.0, count_factor=1.0):
     return params
 
 
-def fit_options(method, device):
-    """Settings that are passed to every fit but never searched: the device (cpu or cuda) where the method has one."""
-    if not device:
-        return {}
-    if "device" not in inspect.signature(method_module(method).fit).parameters:
-        raise SystemExit(f"--device: {method} runs on the CPU only")
-    return {"device": device}
+def fit_options(method, device=None, monotone=False):
+    """Settings that are passed to every fit but never searched: the device (cpu or cuda) and the monotone
+    constraints (monotone.py), where the method has them."""
+    takes = inspect.signature(method_module(method).fit).parameters
+    out = {}
+    if device:
+        if "device" not in takes:
+            raise SystemExit(f"--device: {method} runs on the CPU only")
+        out["device"] = device
+    if monotone:
+        if "monotone" not in takes:
+            raise SystemExit(f"--monotone: {method} has no monotone constraints")
+        out["monotone"] = True
+    return out
 
 
-def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None):
+def study_name(method, search, space, sampler, objective):
+    """The name of a search in optuna.db."""
+    return f"{method}-{search}-{space}-{sampler}-{objective}"
+
+
+def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None, space="paper"):
     """Fit the best and the second-best settings of the search on k folds of whole games and compare them."""
     options = options or {}
     mod = method_module(method)
@@ -204,7 +230,7 @@ def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None)
     if "state" in table:
         ok = table[table["state"] == "COMPLETE"]
     ok = ok.sort_values(objective, ascending=objective in LOWER_IS_BETTER)
-    keys = [key for key in {**mod.SPACE, **mod.GRID} if key in ok.columns]
+    keys = [key for key in {**space_of(mod, space), **mod.GRID} if key in ok.columns]
 
     # the two best distinct settings
     candidates = {}
@@ -266,6 +292,9 @@ def main():
     ap.add_argument("--objective", choices=OBJECTIVES, default=TUNING.get("objective", "log_loss"))
     ap.add_argument("--search", choices=["paper", "improved"], default="paper",
                     help="paper: the paper's search; improved: multivariate TPE, starting points, pruning")
+    ap.add_argument("--space", choices=["paper", "wide"], default="paper",
+                    help="paper: the paper's settings; wide: also each method's WIDE settings")
+    ap.add_argument("--monotone", action="store_true", help="the monotone constraints of monotone.py (boosting)")
     ap.add_argument("--fresh", action="store_true", help="start the search again instead of continuing it")
     ap.add_argument("--tune-moves", type=int, default=TUNING.get("tune_moves"),
                     help="fitting moves per trial (whole games); 0 = all")
@@ -291,7 +320,7 @@ def main():
     refit_moves = (TUNING.get("refit_max_moves") or {}).get(args.method)
     cols = columns(args.features)
     mod = method_module(args.method)
-    options = fit_options(args.method, args.device)
+    options = fit_options(args.method, args.device, args.monotone)
 
     fit_df, valid = folds(load("train", args.features, args.max_games))
     tune_rows = None
@@ -312,10 +341,11 @@ def main():
             db.unlink(missing_ok=True)
         best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path,
                            search=args.search, storage=f"sqlite:///{db.resolve().as_posix()}",
-                           enqueue=starting_points(args.method, args.features, name), options=options)
+                           enqueue=starting_points(args.method, args.features, name, args.space), options=options,
+                           space=args.space)
         if args.cv and args.cv > 1:
             cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"),
-                     options)
+                     options, args.space)
         del tune_df
     print(f"best: {best}")
 
@@ -340,14 +370,15 @@ def main():
         del fitted
     test = load("test", args.features)
 
-    refit = {"lr_factor": args.refit_lr_factor, "device": args.device}
+    refit = {"lr_factor": args.refit_lr_factor, "device": args.device, "monotone": args.monotone}
     if len(checked) > 1:
         refit["count_check"] = checked
     if args.params_from:
         tuning = {"params_from": args.params_from, "refit_max_moves": refit_moves, "refit": refit}
     else:
         states = table["state"].value_counts()
-        tuning = {"sampler": args.sampler, "search": args.search, "objective": args.objective, "trials": len(table),
+        tuning = {"sampler": args.sampler, "search": args.search, "space": args.space, "objective": args.objective,
+                  "trials": len(table),
                   "trials_ok": int(states.get("COMPLETE", 0)), "trials_pruned": int(states.get("PRUNED", 0)),
                   "tune_moves": args.tune_moves, "refit_max_moves": refit_moves, "best_of_search": best,
                   "refit": refit}

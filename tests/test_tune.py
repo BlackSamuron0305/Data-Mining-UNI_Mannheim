@@ -156,5 +156,59 @@ def test_tuning_figures_from_a_search(tmp_path):
     space = {"x": ("float", 0.0, 1.0, False)}
     assert plots.history(table, "log_loss", True).axes
     assert len(plots.slices(table, space, "log_loss").axes) == 1
-    study = optuna.load_study(study_name=f"{FAKE}-improved-tpe-log_loss", storage=storage(tmp_path))
+    study = optuna.load_study(study_name=tune.study_name(FAKE, "improved", "paper", "tpe", "log_loss"), storage=storage(tmp_path))
     assert plots.importance(study).axes
+
+
+def test_wide_space_adds_the_wide_settings_and_starts_from_values_that_change_nothing():
+    space = tune.space_of(xgb_train, "wide")
+    assert {"gamma", "max_delta_step", "reg_alpha", "grow_policy", "max_leaves"} <= set(space)
+    assert set(tune.space_of(xgb_train, "paper")) == set(xgb_train.SPACE)
+    start = tune.starting_points("xgboost", "engine", "engine_v2", "wide")[0]
+    assert start["gamma"] == 0.0 and start["grow_policy"] == "depthwise"
+
+
+def test_wide_settings_at_their_defaults_fit_the_same_model_as_before():
+    fit_df, valid = moves(), moves(seed=1)
+    plain = xgb_train.fit(fit_df, valid, ["a", "b"], max_rounds=60)
+    wide = xgb_train.fit(fit_df, valid, ["a", "b"], max_rounds=60, gamma=0.0, max_delta_step=0.0, reg_alpha=0.0,
+                         grow_policy="depthwise", max_leaves=37)   # max_leaves only counts with lossguide
+    assert np.allclose(plain.predict(valid), wide.predict(valid))
+
+
+def test_gradient_boosting_depth_setting():
+    gb = importlib.import_module("src.04_data_mining.gradient_boosting.train")
+    assert gb.depth("none") is None and gb.depth(None) is None and gb.depth("6") == 6
+    m = gb.fit(moves(), moves(seed=1), ["a", "b"], max_iter=20, max_features=0.5, max_depth="4")
+    assert m.model.max_depth == 4 and m.model.max_features == 0.5
+
+
+def monotone_moves(seed=0):
+    """Moves whose risk rises and then falls with sf_share_blunder, so that a free model bends."""
+    rng = np.random.default_rng(seed)
+    n = 20000
+    share = rng.random(n)
+    logit = -3 + 3 * np.sin(np.pi * share)
+    df = moves(n_games=1000, plies=20, seed=seed)
+    df["sf_share_blunder"] = share.astype(np.float32)
+    df["blunder"] = rng.random(n) < 1 / (1 + np.exp(-logit))
+    return df
+
+
+@pytest.mark.parametrize("method", ["xgboost", "gradient_boosting"])
+def test_monotone_constraints_hold(method):
+    mod = importlib.import_module(f"src.04_data_mining.{method}.train")
+    cols = ["sf_share_blunder", "b"]
+    rounds = {"max_rounds": 200} if method == "xgboost" else {"max_iter": 200}
+    grid = pd.DataFrame({"sf_share_blunder": np.linspace(0, 1, 50, dtype=np.float32),
+                         "b": np.zeros(50, dtype=np.float32)})
+    free = mod.fit(monotone_moves(), monotone_moves(1), cols, **rounds).predict(grid)
+    tied = mod.fit(monotone_moves(), monotone_moves(1), cols, monotone=True, **rounds).predict(grid)
+    assert np.any(np.diff(free) < -1e-6)                 # without constraints the risk falls again at the top
+    assert np.all(np.diff(tied) >= -1e-9)                # with them it never falls
+
+
+def test_monotone_only_for_the_boosting_models():
+    assert tune.fit_options("xgboost", None, True) == {"monotone": True}
+    with pytest.raises(SystemExit):
+        tune.fit_options("random_forest", None, True)
