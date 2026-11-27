@@ -17,7 +17,7 @@ IE500 Data Mining, University of Mannheim. Team 5: Predicting Blunders in Online
     - `engine/`: `stockfish.py`, Stockfish on the position before every move
     - `reduction/`: `inspection.py`, `reduce.py` and `report.ipynb`, which columns we keep
   - `src/03_transformation/`: `transform.py` writes the tables the models read (fixed categories, 0/1, the held-out games); `encoding.py` holds what each model learns from the training games: gaps filled, numbers scaled, categories as 0/1 columns or as numbers for the trees (its `README.md`)
-  - `src/04_data_mining/<method>/`: one folder per training method; `src/04_data_mining/common.py` holds what they share
+  - `src/04_data_mining/<method>/`: one folder per training method; `src/04_data_mining/baselines/`: the bucket rate (`bucket_rate.py`, the yardstick of the evaluation) and the simpler rules (`rules.py`); `src/04_data_mining/common.py` holds what they share
   - `src/05_evaluation/`: scores every training run on the same moves
   - `src/common/`: code used by several steps
     - `pgn.py`: reads a Lichess game (moves, clocks, evaluations, blunder marks); steps 1 and 2
@@ -105,11 +105,11 @@ The leakage check cuts sample games at a random move, scrambles everything Liche
 
 ## Training
 
-Every method has its own folder in `src/04_data_mining/`, every run writes `data/04_data_mining/<selection>/<method>/<name>/` (predictions of the held-out training games and of the test games, settings, model). Training reads the tables of step 3 (downloaded if `config.yaml` says so, see above). Feature sets: `basic` (speed, Elo, clock), `context` (every column of `data/03_transformation/<selection>/` but the Stockfish columns `sf_*`), `engine` (every column). The columns come from the tables, so a column removed in `reduce.py` is gone from training too. `bash run_models.sh` runs every training and validation of the paper.
+Every method has its own folder in `src/04_data_mining/`; the baselines, which learn nothing and are the yardstick of every method, are together in `src/04_data_mining/baselines/` (`bucket_rate.py` writes runs `bucket_rate/<source>`, `rules.py` writes runs `baseline/<rule>`). Every run writes `data/04_data_mining/<selection>/<method>/<name>/` (predictions of the held-out training games and of the test games, settings, model). Training reads the tables of step 3 (downloaded if `config.yaml` says so, see above). Feature sets: `basic` (speed, Elo, clock), `context` (every column of `data/03_transformation/<selection>/` but the Stockfish columns `sf_*`), `engine` (every column). The columns come from the tables, so a column removed in `reduce.py` is gone from training too. `bash run_models.sh` runs every training and validation of the paper.
 
-    uv run python -m src.04_data_mining.bucket_rate.train --source month          # baseline: the blunder probability of the move's bucket in the month
-    uv run python -m src.04_data_mining.bucket_rate.train --source train          # the same from the training games only
-    uv run python -m src.04_data_mining.baseline.train                            # simpler baselines: overall rate, per speed, speed x Elo, win-probability band, after an opponent's mistake
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source month      # baseline: the blunder probability of the move's bucket in the month
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source train      # the same from the training games only
+    uv run python -m src.04_data_mining.baselines.rules                           # simpler baselines: overall rate, per speed, speed x Elo, win-probability band, after an opponent's mistake
     uv run python -m src.04_data_mining.naive_bayes.train --features context      # lower reference among the learners
     uv run python -m src.04_data_mining.logistic_regression.train --features context
     uv run python -m src.04_data_mining.svm.train --features context              # linear SVM, probabilities by Platt scaling
@@ -137,8 +137,9 @@ The tuner fits every trial on a random subset of the fitting games (`tuning.tune
 
     uv run python -m src.05_evaluation.validate                             # scores every run in data/04_data_mining/<selection>/ on the same moves, into data/05_evaluation/<selection>/
     uv run python -m src.05_evaluation.validate --best gradient_boosting/context --bootstrap 200   # another run for the error analysis, fewer resamples
+    uv run python -m src.05_evaluation.validate --reference xgboost/engine_tuned   # every other run compared in pairs with this one (default: the best run)
 
-Choose between runs on the held-out training games (valid), report the test games. Runs are compared on the moves that all of them predicted, against the baseline `bucket_rate/month`. Besides the probability scores (log loss, Brier, ROC-AUC, PR-AUC, calibration) every run gets a cut-off for flagging a move, chosen on its own held-out games and only then used on the test games, with precision, recall, F1, MCC and balanced accuracy there, and the blunders among the 5% riskiest moves. The test scores come with 95% intervals that resample whole games. `figures/` draws the baseline and the best run of every method (ROC, precision-recall, calibration, gains and lift, scores by speed, Elo, move number, time left and position); `errors/` shows where the best run misses blunders and raises false alarms. Settings: `evaluation` in `src/settings.py`; start with `summary.md`.
+Choose between runs on the held-out training games (valid), report the test games. Runs are compared on the moves that all of them predicted, against the baseline `bucket_rate/month`. Besides the probability scores (log loss, Brier, ROC-AUC, PR-AUC, calibration) every run gets a cut-off for flagging a move, chosen on its own held-out games and only then used on the test games, with precision, recall, F1, MCC and balanced accuracy there, and the blunders among the 5% riskiest moves. The test scores come with 95% intervals that resample whole games. Every run sees the same resamples, so `differences.csv` also compares every run with a reference run in pairs (run minus reference, with its 95% interval and the share of resamples in which the run is better); a paired interval is much narrower than two intervals side by side, so use it to decide whether a change helped. `figures/` draws the baseline and the best run of every method (ROC, precision-recall, calibration, gains and lift, scores by speed, Elo, move number, time left and position); `errors/` shows where the best run misses blunders and raises false alarms. Settings: `evaluation` in `src/settings.py`; start with `summary.md`.
 
 ## Balancing experiment
 
@@ -153,7 +154,7 @@ In Git Bash (in PowerShell set `$env:IE500_SELECTION = "stratified_balanced"` on
     uv run python -m src.02_preprocessing.moves.preprocess
     uv run python -m src.02_preprocessing.reduction.reduce   # the same columns as the stratified run
     uv run python -m src.03_transformation.transform
-    uv run python -m src.04_data_mining.bucket_rate.train --source month
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source month
     uv run python -m src.04_data_mining.tune --method gradient_boosting --features context --params-from stratified --cv 0   # and every other run of the stratified run, same settings
     unset IE500_SELECTION
 

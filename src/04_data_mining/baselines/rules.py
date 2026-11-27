@@ -1,6 +1,6 @@
 """Simple baselines: the blunder rate of a group of moves, learned from the fitting moves only.
 
-Usage:  uv run python -m src.04_data_mining.baseline.train [--rules overall speed speed_elo eval_wp opp_erred]
+Usage:  uv run python -m src.04_data_mining.baselines.rules [--rules overall speed speed_elo eval_wp opp_erred]
             [--max-games N]
 
 Each group's rate is pulled towards its parent's rate by SHRINK moves; writes data/04_data_mining/<selection>/baseline/<rule>/.

@@ -1,8 +1,9 @@
 """Baseline: predict for every move the blunder probability of its bucket (speed x Elo of the mover x time left).
 
-Usage:  uv run python -m src.04_data_mining.bucket_rate.train [--source month|train] [--name NAME]
+Usage:  uv run python -m src.04_data_mining.baselines.bucket_rate [--source month|train] [--name NAME]
 
 --source month takes the rates of the whole month, --source train learns them from the fitting moves only.
+Writes data/04_data_mining/<selection>/bucket_rate/<source>/; bucket_rate/month is the baseline of src/05_evaluation/validate.py.
 """
 import argparse
 import time

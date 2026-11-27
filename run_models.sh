@@ -29,9 +29,9 @@ step() {
 
 models() {
   local runs="data/04_data_mining/$IE500_SELECTION"
-  step bucket_rate_month bucket_rate/month/run.json $PY -m src.04_data_mining.bucket_rate.train --source month
-  step bucket_rate_train bucket_rate/train/run.json $PY -m src.04_data_mining.bucket_rate.train --source train
-  step baselines baseline/.done sh -c "$PY -m src.04_data_mining.baseline.train && touch $runs/baseline/.done"
+  step bucket_rate_month bucket_rate/month/run.json $PY -m src.04_data_mining.baselines.bucket_rate --source month
+  step bucket_rate_train bucket_rate/train/run.json $PY -m src.04_data_mining.baselines.bucket_rate --source train
+  step baselines baseline/.done sh -c "$PY -m src.04_data_mining.baselines.rules && touch $runs/baseline/.done"
   for f in context engine; do
     cv=""
     if [ "$f" = engine ]; then
