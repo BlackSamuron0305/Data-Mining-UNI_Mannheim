@@ -15,6 +15,7 @@ METHOD = "random_forest"
 DEFAULTS = {"n_estimators": 200, "min_samples_leaf": 200, "max_features": "sqrt", "max_samples": 0.2}
 SPACE = {"min_samples_leaf": ("int", 5, 2000, True), "max_features": ("cat", ["sqrt", "0.3", "0.5"])}
 GRID = {"min_samples_leaf": [100, 200, 500], "max_features": ["sqrt", "0.5"]}
+COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 
 
 def parse_max_features(value):

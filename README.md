@@ -129,6 +129,8 @@ Hyperparameters are command-line options (`--help` of each method); give every s
     uv run python -m src.04_data_mining.tune --method xgboost --features context       # Optuna search, then the best settings refitted as xgboost/context_tuned
     uv run python -m src.04_data_mining.tune --method gradient_boosting --sampler grid  # every combination of the paper's Table 4.2 instead
     uv run python -m src.04_data_mining.tune --method xgboost --features engine --search improved --trials 100 --name engine_v2   # the improved search, as a new run
+    uv run python -m src.04_data_mining.tune --method xgboost --features engine --search improved --refit-lr-factor 0.5 --check-counts --device cuda --name engine_v2   # also: refit at half the learning rate, count settings checked at full size, on an NVIDIA GPU
+    uv run python -m src.04_data_mining.tuning_plots --run xgboost/engine_v2      # figures of the search: history, importance of each setting, score against each setting
     uv run python -m src.04_data_mining.ablation --method xgboost --features context   # every feature group left out, and alone: runs ablation/<method>_<features>_<variant>
     uv run python -m src.04_data_mining.importance                                     # permutation importance by feature group of the best run (after the validation)
 

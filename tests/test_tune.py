@@ -117,3 +117,44 @@ def test_xgboost_reports_its_best_held_out_loss_every_50_rounds():
     # the saved model carries no callback
     assert m.model.get_params()["callbacks"] is None
     assert np.all((m.predict(valid) > 0) & (m.predict(valid) < 1))
+
+
+def test_refit_at_a_lower_learning_rate_allows_more_rounds():
+    best = {"learning_rate": 0.1, "max_rounds": 3000, "min_child_weight": 10.0, "max_depth": 6}
+    params = tune.refit_settings(best, xgb_train, lr_factor=0.5)
+    assert params["learning_rate"] == pytest.approx(0.05)
+    assert params["max_rounds"] == 6000
+    assert params["min_child_weight"] == 10.0 and params["max_depth"] == 6
+    assert best["learning_rate"] == 0.1          # the search's settings stay as they were
+
+
+def test_count_settings_scale_and_keep_their_type():
+    gb = importlib.import_module("src.04_data_mining.gradient_boosting.train")
+    params = tune.refit_settings({"min_samples_leaf": 200, "learning_rate": 0.1}, gb, count_factor=4.2)
+    assert params["min_samples_leaf"] == 840 and type(params["min_samples_leaf"]) is int
+    params = tune.refit_settings({"min_child_weight": 10.0}, xgb_train, count_factor=2.5)
+    assert params["min_child_weight"] == pytest.approx(25.0)
+    # a method without COUNTS is left alone
+    nb = importlib.import_module("src.04_data_mining.naive_bayes.train")
+    assert tune.refit_settings({"var_smoothing": 0.01}, nb, count_factor=9) == {"var_smoothing": 0.01}
+
+
+def test_device_only_for_methods_that_have_one():
+    assert tune.fit_options("xgboost", "cuda") == {"device": "cuda"}
+    assert tune.fit_options("random_forest", None) == {}
+    with pytest.raises(SystemExit):
+        tune.fit_options("random_forest", "cuda")
+
+
+def test_tuning_figures_from_a_search(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    plots = importlib.import_module("src.04_data_mining.tuning_plots")
+    import optuna
+    _, table = tune.tune(FAKE, moves(), moves(seed=1), ["a", "b"], "tpe", 20, "log_loss", tmp_path / "t.csv",
+                         search="improved", storage=storage(tmp_path))
+    space = {"x": ("float", 0.0, 1.0, False)}
+    assert plots.history(table, "log_loss", True).axes
+    assert len(plots.slices(table, space, "log_loss").axes) == 1
+    study = optuna.load_study(study_name=f"{FAKE}-improved-tpe-log_loss", storage=storage(tmp_path))
+    assert plots.importance(study).axes

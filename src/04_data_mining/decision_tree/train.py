@@ -22,6 +22,7 @@ METHOD = "decision_tree"
 DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000}
 SPACE = {"max_depth": ("int", 2, 24, False), "min_samples_leaf": ("int", 100, 10000, True)}
 GRID = {"max_depth": [2, 3, 4, 5, 6, 8, 10, 12], "min_samples_leaf": [1000]}
+COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 
 
 class ShrunkTree:

@@ -17,6 +17,7 @@ DEFAULTS = {"learning_rate": 0.1, "max_leaf_nodes": 63, "min_samples_leaf": 200,
 SPACE = {"learning_rate": ("float", 0.02, 0.3, True), "max_leaf_nodes": ("int", 15, 255, True),
          "min_samples_leaf": ("int", 20, 5000, True), "l2_regularization": ("float", 1e-3, 30.0, True)}
 GRID = {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [31, 63, 127]}
+COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 PATIENCE = 30
 
 

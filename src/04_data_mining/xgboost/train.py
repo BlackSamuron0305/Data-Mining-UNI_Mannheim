@@ -18,6 +18,7 @@ SPACE = {"learning_rate": ("float", 0.02, 0.3, True), "max_depth": ("int", 3, 10
          "min_child_weight": ("float", 1.0, 1000.0, True), "reg_lambda": ("float", 1e-3, 30.0, True),
          "subsample": ("float", 0.5, 1.0, False), "colsample_bytree": ("float", 0.4, 1.0, False)}
 GRID = {"learning_rate": [0.05, 0.1], "max_depth": [4, 6, 8], "min_child_weight": [10.0, 100.0]}
+COUNTS = ("min_child_weight",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 PATIENCE = 50
 REPORT_EVERY = 50     # rounds between two reports to the tuner, which may stop a weak trial (tune.py --search improved)
 PRUNE_WARMUP = 300    # rounds before the tuner may stop a trial: slow learning rates start behind

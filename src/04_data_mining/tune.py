@@ -2,7 +2,8 @@
 
 Usage:  uv run python -m src.04_data_mining.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
             [--objective log_loss] [--search paper|improved] [--fresh] [--tune-moves N] [--cv K]
-            [--params-from SELECTION] [--max-games N] [--name NAME]
+            [--params-from SELECTION] [--refit-lr-factor F] [--check-counts] [--device cpu|cuda]
+            [--max-games N] [--name NAME]
 
 One fixed set of held-out games scores every trial; --cv K afterwards checks the best against the second-best
 settings on K folds. --params-from skips the search and refits the settings of the same run of another selection.
@@ -11,6 +12,12 @@ settings on K folds. --params-from skips the search and refits the settings of t
 starts with the defaults and the settings of the method's <features>_tuned run, and stops trials that fall behind the
 median of the earlier ones at the same step, for the methods whose fit reports its progress (report=). Every search
 is kept in optuna.db in the run's folder, so a stopped search continues where it was; --fresh starts it again.
+
+The refit: --refit-lr-factor 0.5 refits the best settings at half the learning rate, with twice the rounds allowed
+(early stopping still picks the number). The trials see about 1M moves, the refit up to all of them, so a leaf size
+or child weight in moves means something else there: --check-counts refits with these as tuned, times the square
+root of the ratio of moves and times the ratio, and keeps the best on the held-out games. --device cuda runs XGBoost
+on an NVIDIA GPU, in the trials and the refit.
 """
 import argparse
 import importlib
@@ -30,6 +37,7 @@ from .common import (FEATURE_SETS, TUNING, cap_moves, columns, folds, load, pred
 METHODS = ["naive_bayes", "logistic_regression", "decision_tree", "random_forest", "gradient_boosting", "xgboost",
            "neural_network", "svm"]
 LOWER_IS_BETTER = {"log_loss", "brier", "ece"}
+ROUNDS = ("max_rounds", "max_iter")   # the boosting settings that cap the rounds; early stopping picks the number
 OBJECTIVES = ["log_loss", "pr_auc", "roc_auc", "brier", "brier_skill", "ece"]
 
 
@@ -81,11 +89,12 @@ def starting_points(method, feature_set, name):
 
 
 def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, search="paper", storage=None,
-         enqueue=()):
+         enqueue=(), options=None):
     """Run the trials (the ones still missing, if the study in storage has some already); return the best settings
-    (with the defaults) and the table of trials."""
+    (with the defaults) and the table of trials. options go to every fit but are not searched (fit_options)."""
     import optuna
 
+    options = options or {}
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     mod = method_module(method)
     improved = search == "improved" and sampler != "grid"
@@ -120,7 +129,7 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, sear
                     raise optuna.TrialPruned(f"behind the median at step {step}")
             progress["report"] = report
         try:
-            m = mod.fit(fit_df, valid, cols, **params, **progress)
+            m = mod.fit(fit_df, valid, cols, **params, **options, **progress)
             s = scores(y_valid, m.predict(valid))
         except optuna.TrialPruned as e:
             print(f"trial {trial.number:3d}: stopped, {e}, {time.time() - t0:.0f} s")
@@ -161,8 +170,35 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, sear
     return best, table
 
 
-def cv_check(method, tune_df, cols, table, objective, k, csv_path):
+def refit_settings(best, mod, lr_factor=1.0, count_factor=1.0):
+    """The settings of the refit: the learning rate times lr_factor, with as many more rounds allowed, and the
+    settings that count moves (the method's COUNTS: leaf sizes, child weights) times count_factor."""
+    params = dict(best)
+    if lr_factor != 1 and "learning_rate" in params:
+        params["learning_rate"] = params["learning_rate"] * lr_factor
+        for k in ROUNDS:
+            if k in params:
+                params[k] = int(math.ceil(params[k] / lr_factor))
+    if count_factor != 1:
+        for k in getattr(mod, "COUNTS", ()):
+            if k in params:
+                value = params[k] * count_factor
+                params[k] = int(round(value)) if type(mod.DEFAULTS[k]) is int else float(value)
+    return params
+
+
+def fit_options(method, device):
+    """Settings that are passed to every fit but never searched: the device (cpu or cuda) where the method has one."""
+    if not device:
+        return {}
+    if "device" not in inspect.signature(method_module(method).fit).parameters:
+        raise SystemExit(f"--device: {method} runs on the CPU only")
+    return {"device": device}
+
+
+def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None):
     """Fit the best and the second-best settings of the search on k folds of whole games and compare them."""
+    options = options or {}
     mod = method_module(method)
     ok = table
     if "state" in table:
@@ -198,7 +234,7 @@ def cv_check(method, tune_df, cols, table, objective, k, csv_path):
         hold_i = tune_df[fold == i].reset_index(drop=True)
         for label, params in candidates.items():
             t0 = time.time()
-            m = mod.fit(fit_i, hold_i, cols, **params)
+            m = mod.fit(fit_i, hold_i, cols, **params, **options)
             s = scores(target(hold_i), m.predict(hold_i))
             row = {"setting": label, "fold": i}
             for c in keys:
@@ -237,6 +273,12 @@ def main():
                     help="folds of the check of the best settings (0 = none)")
     ap.add_argument("--params-from", metavar="SELECTION", default=None,
                     help="no trials: refit the settings of the same run of this selection (e.g. stratified)")
+    ap.add_argument("--refit-lr-factor", type=float, default=1.0,
+                    help="refit at this share of the learning rate, e.g. 0.5 (boosting; more rounds allowed)")
+    ap.add_argument("--check-counts", action="store_true",
+                    help="refit with the leaf sizes and child weights as tuned, and scaled up to the refit's size "
+                         "(times its square root and times the ratio of moves); keep the best on the held-out games")
+    ap.add_argument("--device", default=None, help="cpu or cuda for every fit, for methods that have one (xgboost)")
     ap.add_argument("--max-games", type=int, default=None)
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
@@ -248,15 +290,20 @@ def main():
         trials = 10 ** 6
     refit_moves = (TUNING.get("refit_max_moves") or {}).get(args.method)
     cols = columns(args.features)
+    mod = method_module(args.method)
+    options = fit_options(args.method, args.device)
 
     fit_df, valid = folds(load("train", args.features, args.max_games))
+    tune_rows = None
     if args.params_from:
         run_folder = RUNS_ROOT / args.params_from / args.method / name
         best = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))["params"]
+        best.pop("device", None)
         table = pd.DataFrame()
         print(f"{args.method} on {args.features}: settings of {run_folder}: {best}")
     else:
         tune_df = cap_moves(fit_df, args.tune_moves or None, "ie500-tune")
+        tune_rows = len(tune_df)
         print(f"{args.method} on {args.features}: trials on {len(tune_df):,} of {len(fit_df):,} fitting moves "
               f"({tune_df['game_id'].nunique():,} games), scored by {args.objective} on {len(valid):,} held-out moves")
         csv_path = run_dir(args.method, name) / "tuning.csv"
@@ -265,25 +312,46 @@ def main():
             db.unlink(missing_ok=True)
         best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path,
                            search=args.search, storage=f"sqlite:///{db.resolve().as_posix()}",
-                           enqueue=starting_points(args.method, args.features, name))
+                           enqueue=starting_points(args.method, args.features, name), options=options)
         if args.cv and args.cv > 1:
-            cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"))
+            cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"),
+                     options)
         del tune_df
     print(f"best: {best}")
 
     refit_df = cap_moves(fit_df, refit_moves or None, "ie500-refit")
     del fit_df
-    m = method_module(args.method).fit(refit_df, valid, cols, **best)
+    factors = [1.0]
+    ratio = len(refit_df) / tune_rows if tune_rows else 1.0
+    if args.check_counts and getattr(mod, "COUNTS", ()) and ratio > 1.5:
+        factors = [1.0, math.sqrt(ratio), ratio]
+    y_valid = target(valid)
+    lower = args.objective in LOWER_IS_BETTER
+    m, params, kept, checked = None, None, None, []
+    for factor in factors:
+        candidate = refit_settings(best, mod, args.refit_lr_factor, factor)
+        fitted = mod.fit(refit_df, valid, cols, **candidate, **options)
+        score = scores(y_valid, fitted.predict(valid))[args.objective]
+        checked.append({"count_factor": round(factor, 3), args.objective: score})
+        if len(factors) > 1:
+            print(f"refit with count settings x{factor:.2f}: {args.objective} {score:.5f} on the held-out games")
+        if kept is None or (score < kept if lower else score > kept):
+            m, params, kept = fitted, candidate, score
+        del fitted
     test = load("test", args.features)
 
+    refit = {"lr_factor": args.refit_lr_factor, "device": args.device}
+    if len(checked) > 1:
+        refit["count_check"] = checked
     if args.params_from:
-        tuning = {"params_from": args.params_from, "refit_max_moves": refit_moves}
+        tuning = {"params_from": args.params_from, "refit_max_moves": refit_moves, "refit": refit}
     else:
         states = table["state"].value_counts()
         tuning = {"sampler": args.sampler, "search": args.search, "objective": args.objective, "trials": len(table),
                   "trials_ok": int(states.get("COMPLETE", 0)), "trials_pruned": int(states.get("PRUNED", 0)),
-                  "tune_moves": args.tune_moves, "refit_max_moves": refit_moves}
-    settings = {"features": args.features, **best, "params": best, "max_train_games": args.max_games,
+                  "tune_moves": args.tune_moves, "refit_max_moves": refit_moves, "best_of_search": best,
+                  "refit": refit}
+    settings = {"features": args.features, **params, "params": params, "max_train_games": args.max_games,
                 "tuning": tuning}
     extra = {"fit_rows": len(refit_df)}
     extra.update(m.info)
