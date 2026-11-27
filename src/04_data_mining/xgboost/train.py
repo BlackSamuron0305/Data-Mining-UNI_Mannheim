@@ -19,23 +19,48 @@ SPACE = {"learning_rate": ("float", 0.02, 0.3, True), "max_depth": ("int", 3, 10
          "subsample": ("float", 0.5, 1.0, False), "colsample_bytree": ("float", 0.4, 1.0, False)}
 GRID = {"learning_rate": [0.05, 0.1], "max_depth": [4, 6, 8], "min_child_weight": [10.0, 100.0]}
 PATIENCE = 50
+REPORT_EVERY = 50     # rounds between two reports to the tuner, which may stop a weak trial (tune.py --search improved)
+PRUNE_WARMUP = 300    # rounds before the tuner may stop a trial: slow learning rates start behind
+
+
+def reporter(report):
+    """An XGBoost callback that tells the tuner the best held-out log loss so far, every REPORT_EVERY rounds."""
+    from xgboost.callback import TrainingCallback
+
+    class Report(TrainingCallback):
+        def __init__(self):
+            super().__init__()
+            self.best = None
+
+        def after_iteration(self, model, epoch, evals_log):
+            loss = evals_log["validation_0"]["logloss"][-1]
+            if self.best is None or loss < self.best:
+                self.best = loss
+            if (epoch + 1) % REPORT_EVERY == 0:
+                report(epoch + 1, self.best)
+            return False
+
+    return Report()
 
 
 def fit(fit_df, valid_df, cols, learning_rate=0.1, max_depth=6, min_child_weight=10.0, reg_lambda=1.0,
-        subsample=0.8, colsample_bytree=0.8, max_rounds=3000, device=None):
+        subsample=0.8, colsample_bytree=0.8, max_rounds=3000, device=None, report=None):
     from xgboost import XGBClassifier
 
     if not device:
         device = "cpu"
+    callbacks = None
+    if report is not None:
+        callbacks = [reporter(report)]
     m = XGBClassifier(n_estimators=max_rounds, learning_rate=learning_rate, max_depth=max_depth,
                       min_child_weight=min_child_weight, reg_lambda=reg_lambda, subsample=subsample,
                       colsample_bytree=colsample_bytree, tree_method="hist", max_bin=256, enable_categorical=True,
                       objective="binary:logistic", eval_metric="logloss", early_stopping_rounds=PATIENCE,
-                      device=device, n_jobs=WORKERS, random_state=SEED)
+                      device=device, n_jobs=WORKERS, random_state=SEED, callbacks=callbacks)
     m.fit(features(fit_df, cols), target(fit_df), eval_set=[(features(valid_df, cols), target(valid_df))],
           verbose=False)
-    # predict on the CPU, the moves are in main memory anyway
-    m.set_params(device="cpu")
+    # predict on the CPU, the moves are in main memory anyway; the callback is only needed while fitting
+    m.set_params(device="cpu", callbacks=None)
     return Fitted(m, cols, info={"iterations": int(m.best_iteration) + 1})
 
 

@@ -1,20 +1,27 @@
 """Hyperparameter search of a method on the held-out games, then a refit of the best settings as a normal run.
 
 Usage:  uv run python -m src.04_data_mining.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
-            [--objective log_loss] [--tune-moves N] [--cv K] [--params-from SELECTION] [--max-games N] [--name NAME]
+            [--objective log_loss] [--search paper|improved] [--fresh] [--tune-moves N] [--cv K]
+            [--params-from SELECTION] [--max-games N] [--name NAME]
 
 One fixed set of held-out games scores every trial; --cv K afterwards checks the best against the second-best
 settings on K folds. --params-from skips the search and refits the settings of the same run of another selection.
+
+--search paper is the search of the paper. --search improved lets TPE model the settings together (multivariate),
+starts with the defaults and the settings of the method's <features>_tuned run, and stops trials that fall behind the
+median of the earlier ones at the same step, for the methods whose fit reports its progress (report=). Every search
+is kept in optuna.db in the run's folder, so a stopped search continues where it was; --fresh starts it again.
 """
 import argparse
 import importlib
+import inspect
 import json
 import math
 import time
 
 import pandas as pd
 
-from src.config import RUNS_ROOT, SEED
+from src.config import RUNS_DIR, RUNS_ROOT, SEED
 from src.common.buckets import uniform
 from src.common.metrics import scores
 from .common import (FEATURE_SETS, TUNING, cap_moves, columns, folds, load, predictions, run_dir,
@@ -48,42 +55,86 @@ def suggest(trial, mod, sampler):
     return params
 
 
-def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path):
-    """Run the trials; return the best settings (with the defaults) and the table of trials."""
+def trial_table(study, mod):
+    """One row per finished trial: its state (COMPLETE, PRUNED or FAIL), settings, scores and seconds."""
+    rows = []
+    for t in study.trials:
+        if not t.state.is_finished():
+            continue
+        row = {"trial": t.number, "state": t.state.name, **mod.DEFAULTS, **t.params}
+        row.update(t.user_attrs)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def starting_points(method, feature_set, name):
+    """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run."""
+    mod = method_module(method)
+    points = [{k: v for k, v in mod.DEFAULTS.items() if k in mod.SPACE}]
+    earlier = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
+    if name != f"{feature_set}_tuned" and earlier.exists():
+        params = json.loads(earlier.read_text(encoding="utf-8"))["params"]
+        point = {k: v for k, v in params.items() if k in mod.SPACE}
+        if point not in points:
+            points.append(point)
+    return points
+
+
+def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, search="paper", storage=None,
+         enqueue=()):
+    """Run the trials (the ones still missing, if the study in storage has some already); return the best settings
+    (with the defaults) and the table of trials."""
     import optuna
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     mod = method_module(method)
+    improved = search == "improved" and sampler != "grid"
     if sampler == "grid":
         trials = min(trials, math.prod(len(v) for v in mod.GRID.values()))
         optuna_sampler = optuna.samplers.GridSampler(mod.GRID, seed=SEED)
     else:
-        optuna_sampler = optuna.samplers.TPESampler(seed=SEED, n_startup_trials=min(10, max(trials // 3, 1)))
+        optuna_sampler = optuna.samplers.TPESampler(seed=SEED, n_startup_trials=min(10, max(trials // 3, 1)),
+                                                    multivariate=improved)
+    pruner = optuna.pruners.NopPruner()
+    if improved:
+        pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=getattr(mod, "PRUNE_WARMUP", 0))
     direction = "minimize" if objective in LOWER_IS_BETTER else "maximize"
-    study = optuna.create_study(direction=direction, sampler=optuna_sampler)
+    study = optuna.create_study(direction=direction, sampler=optuna_sampler, pruner=pruner, storage=storage,
+                                study_name=f"{method}-{search}-{sampler}-{objective}", load_if_exists=True)
+    if improved and not study.trials:
+        for point in enqueue:
+            study.enqueue_trial(point)
+    reports = improved and "report" in inspect.signature(mod.fit).parameters
     y_valid = target(valid)
-    rows = []
 
     def run_trial(trial):
         t0 = time.time()
         params = dict(mod.DEFAULTS)
         params.update(suggest(trial, mod, sampler))
+        progress = {}
+        if reports:
+            def report(step, value):
+                trial.report(value, step)
+                if trial.should_prune():
+                    trial.set_user_attr("seconds", round(time.time() - t0, 1))
+                    raise optuna.TrialPruned(f"behind the median at step {step}")
+            progress["report"] = report
         try:
-            m = mod.fit(fit_df, valid, cols, **params)
+            m = mod.fit(fit_df, valid, cols, **params, **progress)
             s = scores(y_valid, m.predict(valid))
+        except optuna.TrialPruned as e:
+            print(f"trial {trial.number:3d}: stopped, {e}, {time.time() - t0:.0f} s")
+            raise
         except Exception as e:
-            row = {"trial": trial.number, **params, "error": repr(e), "seconds": round(time.time() - t0, 1)}
-            rows.append(row)
-            pd.DataFrame(rows).to_csv(csv_path, index=False)
+            trial.set_user_attr("error", repr(e))
+            trial.set_user_attr("seconds", round(time.time() - t0, 1))
             print(f"trial {trial.number}: failed ({e!r})")
             raise
-        row = {"trial": trial.number, **params}
         for k in OBJECTIVES:
-            row[k] = s[k]
-        row.update(m.info)
-        row["seconds"] = round(time.time() - t0, 1)
-        rows.append(row)
-        pd.DataFrame(rows).to_csv(csv_path, index=False)
+            trial.set_user_attr(k, s[k])
+        for k, v in m.info.items():
+            trial.set_user_attr(k, v)
+        trial.set_user_attr("seconds", round(time.time() - t0, 1))
 
         shown = []
         for k, v in params.items():
@@ -95,18 +146,27 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path):
         print(f"trial {trial.number:3d}: {objective} {s[objective]:.5f} ({text}), {time.time() - t0:.0f} s")
         return s[objective]
 
-    study.optimize(run_trial, n_trials=trials, catch=(Exception,))
+    def save_table(study, trial):
+        trial_table(study, mod).to_csv(csv_path, index=False)
+
+    done = sum(t.state.is_finished() for t in study.trials)
+    if done:
+        print(f"{done} trials are already in the study; running the other {max(trials - done, 0)}")
+    if trials > done:
+        study.optimize(run_trial, n_trials=trials - done, catch=(Exception,), callbacks=[save_table])
+    table = trial_table(study, mod)
+    table.to_csv(csv_path, index=False)
     best = dict(mod.DEFAULTS)
     best.update(study.best_trial.params)
-    return best, pd.DataFrame(rows)
+    return best, table
 
 
 def cv_check(method, tune_df, cols, table, objective, k, csv_path):
     """Fit the best and the second-best settings of the search on k folds of whole games and compare them."""
     mod = method_module(method)
     ok = table
-    if "error" in table:
-        ok = table[table["error"].isna()]
+    if "state" in table:
+        ok = table[table["state"] == "COMPLETE"]
     ok = ok.sort_values(objective, ascending=objective in LOWER_IS_BETTER)
     keys = [key for key in {**mod.SPACE, **mod.GRID} if key in ok.columns]
 
@@ -168,6 +228,9 @@ def main():
     ap.add_argument("--sampler", choices=["tpe", "grid"], default=TUNING.get("sampler", "tpe"))
     ap.add_argument("--trials", type=int, default=None, help="default: tuning.trials of the method (grid: all)")
     ap.add_argument("--objective", choices=OBJECTIVES, default=TUNING.get("objective", "log_loss"))
+    ap.add_argument("--search", choices=["paper", "improved"], default="paper",
+                    help="paper: the paper's search; improved: multivariate TPE, starting points, pruning")
+    ap.add_argument("--fresh", action="store_true", help="start the search again instead of continuing it")
     ap.add_argument("--tune-moves", type=int, default=TUNING.get("tune_moves"),
                     help="fitting moves per trial (whole games); 0 = all")
     ap.add_argument("--cv", type=int, default=TUNING.get("cv_check", 0),
@@ -197,7 +260,12 @@ def main():
         print(f"{args.method} on {args.features}: trials on {len(tune_df):,} of {len(fit_df):,} fitting moves "
               f"({tune_df['game_id'].nunique():,} games), scored by {args.objective} on {len(valid):,} held-out moves")
         csv_path = run_dir(args.method, name) / "tuning.csv"
-        best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path)
+        db = csv_path.with_name("optuna.db")
+        if args.fresh:
+            db.unlink(missing_ok=True)
+        best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path,
+                           search=args.search, storage=f"sqlite:///{db.resolve().as_posix()}",
+                           enqueue=starting_points(args.method, args.features, name))
         if args.cv and args.cv > 1:
             cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"))
         del tune_df
@@ -211,10 +279,9 @@ def main():
     if args.params_from:
         tuning = {"params_from": args.params_from, "refit_max_moves": refit_moves}
     else:
-        n_ok = len(table)
-        if "error" in table:
-            n_ok = int(table["error"].isna().sum())
-        tuning = {"sampler": args.sampler, "objective": args.objective, "trials": len(table), "trials_ok": n_ok,
+        states = table["state"].value_counts()
+        tuning = {"sampler": args.sampler, "search": args.search, "objective": args.objective, "trials": len(table),
+                  "trials_ok": int(states.get("COMPLETE", 0)), "trials_pruned": int(states.get("PRUNED", 0)),
                   "tune_moves": args.tune_moves, "refit_max_moves": refit_moves}
     settings = {"features": args.features, **best, "params": best, "max_train_games": args.max_games,
                 "tuning": tuning}
