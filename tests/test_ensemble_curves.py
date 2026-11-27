@@ -3,7 +3,6 @@ import importlib
 
 import numpy as np
 import pandas as pd
-import pytest
 from sklearn.metrics import average_precision_score
 
 from src.common.metrics import move_loss

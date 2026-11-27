@@ -140,4 +140,7 @@ if [ -n "$plots" ]; then
   step tuning_plots "" $PY -m src.04_data_mining.tuning_plots $plots
 fi
 step monotone_check "" $PY -m src.04_data_mining.monotone --features "$F"
-echo "$(date '+%F %T') all done: data/05_evaluation/$IE500_SELECTION/summary.md"
+
+# 7. every change against its own reference, by the change log's criterion (phase 2)
+step decide "" $PY -m src.04_data_mining.decide --features "$F" $BOOT
+echo "$(date '+%F %T') all done: data/05_evaluation/$IE500_SELECTION/summary.md and decisions.md"
