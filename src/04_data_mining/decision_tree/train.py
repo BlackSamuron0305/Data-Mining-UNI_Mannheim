@@ -3,7 +3,8 @@
 Usage:  uv run python -m src.04_data_mining.decision_tree.train [--features basic|context|engine]
             [--depths 2 3 4 5 6 8 10 12] [--min-samples-leaf 1000] [--rules-depth 4] [--max-games N] [--name NAME]
 
-Also writes tuning.csv, importance.csv and rules.txt (a small tree of --rules-depth for the paper).
+Also writes tuning.csv, importance.csv and two small trees for the paper: rules.txt (depth --rules-depth) and
+rules_best_first.txt (as many leaves, grown where they gain most), with both trees' held-out scores in readable.csv.
 """
 import argparse
 import time
@@ -19,8 +20,15 @@ from ..common import (FEATURE_SETS, Fitted, columns, folds, load, predictions, r
                                  target, tree_features)
 
 METHOD = "decision_tree"
-DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000}
+DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000, "criterion": "gini", "min_impurity_decrease": 0.0,
+            "max_leaf_nodes": 0, "shrink": SHRINK, "ccp_alpha": 0.0}
 SPACE = {"max_depth": ("int", 2, 24, False), "min_samples_leaf": ("int", 100, 10000, True)}
+# searched as well with tune.py --space wide: entropy (log_loss) beside Gini; the lecture's third pre-pruning rule,
+# a minimum gain per split; best-first growth up to max_leaf_nodes; the pull of the leaf rates towards the overall
+# rate; and cost-complexity pruning of the grown tree
+WIDE = {"criterion": ("cat", ["gini", "log_loss"]), "min_impurity_decrease": ("float", 1e-7, 1e-3, True),
+        "max_leaf_nodes": ("int", 16, 4096, True), "shrink": ("float", 1.0, 1000.0, True),
+        "ccp_alpha": ("float", 1e-7, 1e-4, True)}
 GRID = {"max_depth": [2, 3, 4, 5, 6, 8, 10, 12], "min_samples_leaf": [1000]}
 COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 
@@ -40,17 +48,30 @@ class ShrunkTree:
         return np.column_stack([1 - p, p])
 
 
-def fit(fit_df, valid_df, cols, max_depth=8, min_samples_leaf=1000):
+def fit(fit_df, valid_df, cols, max_depth=8, min_samples_leaf=1000, criterion="gini", min_impurity_decrease=0.0,
+        max_leaf_nodes=0, shrink=SHRINK, ccp_alpha=0.0):
     y = target(fit_df)
-    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf, random_state=SEED)
+    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf, criterion=criterion,
+                               min_impurity_decrease=min_impurity_decrease, max_leaf_nodes=max_leaf_nodes or None,
+                               ccp_alpha=ccp_alpha, random_state=SEED)
     t.fit(tree_features(fit_df, cols), y)
-    return Fitted(ShrunkTree(t, float(np.mean(y))), cols, inputs="tree", info={"leaves": int(t.get_n_leaves())})
+    return Fitted(ShrunkTree(t, float(np.mean(y)), shrink), cols, inputs="tree",
+                  info={"leaves": int(t.get_n_leaves())})
 
 
 def rules(m, names):
     """The tree as indented rules, every leaf with its blunder probability and moves."""
     text = export_text(m.tree, feature_names=names, show_weights=False, decimals=2)
-    leaves = list(np.flatnonzero(m.tree.tree_.children_left == -1))
+    # the leaves in the order export_text prints them (left branch first); a best-first tree numbers its nodes in
+    # the order they were split, so the node numbers alone are not that order
+    left, right = m.tree.tree_.children_left, m.tree.tree_.children_right
+    leaves, todo = [], [0]
+    while todo:
+        node = todo.pop()
+        if left[node] == -1:
+            leaves.append(node)
+        else:
+            todo += [right[node], left[node]]
     lines = []
     i = 0
     for line in text.splitlines():
@@ -107,8 +128,18 @@ def main():
     names = list(m.x(fit_df.iloc[:1]).columns)
     importance = pd.Series(m.model.tree.feature_importances_, index=names, name="importance")
     importance.sort_values(ascending=False).to_csv(d / "importance.csv")
-    readable = fit(fit_df, None, cols, args.rules_depth, args.min_samples_leaf).model
-    (run_dir(METHOD, name) / "rules.txt").write_text(rules(readable, names), encoding="utf-8")
+    # two readable trees with the same number of leaves: level by level, and best-first
+    small = {"rules": fit(fit_df, None, cols, args.rules_depth, args.min_samples_leaf),
+             "rules_best_first": fit(fit_df, None, cols, None, args.min_samples_leaf,
+                                     max_leaf_nodes=2 ** args.rules_depth)}
+    readable = []
+    for label, tree in small.items():
+        (run_dir(METHOD, name) / f"{label}.txt").write_text(rules(tree.model, names), encoding="utf-8")
+        s = scores(y_valid, tree.predict(valid))
+        readable.append({"tree": label, "leaves": tree.info["leaves"], "log_loss_valid": s["log_loss"],
+                         "pr_auc_valid": s["pr_auc"]})
+        print(f"{label}: {tree.info['leaves']} leaves, held-out log loss {s['log_loss']:.5f}, PR-AUC {s['pr_auc']:.4f}")
+    pd.DataFrame(readable).to_csv(d / "readable.csv", index=False)
     print(f"{d}: depth {best_row['depth']} ({best_row['leaves']} leaves) chosen on {len(valid):,} held-out moves")
 
 

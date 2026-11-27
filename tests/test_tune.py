@@ -165,7 +165,23 @@ def test_wide_space_adds_the_wide_settings_and_starts_from_values_that_change_no
     assert {"gamma", "max_delta_step", "reg_alpha", "grow_policy", "max_leaves"} <= set(space)
     assert set(tune.space_of(xgb_train, "paper")) == set(xgb_train.SPACE)
     start = tune.starting_points("xgboost", "engine", "engine_v2", "wide")[0]
-    assert start["gamma"] == 0.0 and start["grow_policy"] == "depthwise"
+    # gamma 0 cannot sit on its log scale, so the sampler picks it; the other defaults are tried as they are
+    assert "gamma" not in start and start["grow_policy"] == "depthwise" and start["learning_rate"] == 0.1
+
+
+@pytest.mark.parametrize("method", tune.METHODS)
+def test_every_starting_point_lies_in_its_search_range(method):
+    mod = tune.method_module(method)
+    for space in ("paper", "wide"):
+        searched = tune.space_of(mod, space)
+        for point in tune.starting_points(method, "engine", "engine_v2", space):
+            assert all(tune.in_range(searched[k], v) for k, v in point.items())
+
+
+def test_in_range():
+    assert tune.in_range(("float", 1e-3, 10.0, True), 0.5) and not tune.in_range(("float", 1e-3, 10.0, True), 0.0)
+    assert not tune.in_range(("float", 0.1, 0.8, False), "sqrt") and tune.in_range(("cat", ["sqrt", "0.3"]), "sqrt")
+    assert not tune.in_range(("int", 1, 5, False), True)
 
 
 def test_wide_settings_at_their_defaults_fit_the_same_model_as_before():

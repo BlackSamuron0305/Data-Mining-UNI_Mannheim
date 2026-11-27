@@ -87,15 +87,25 @@ def trial_table(study, mod):
     return pd.DataFrame(rows)
 
 
+def in_range(spec, value):
+    """Whether a value can be tried in a setting's range (a log range cannot hold 0, a number range no 'sqrt')."""
+    if spec[0] == "cat":
+        return value in spec[1]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return spec[1] <= value <= spec[2]
+
+
 def starting_points(method, feature_set, name, space="paper"):
-    """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run."""
+    """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run. A value
+    outside its range in the search (such as gamma 0 on a log scale) is left for the sampler to choose."""
     mod = method_module(method)
     searched = space_of(mod, space)
-    points = [{k: v for k, v in mod.DEFAULTS.items() if k in searched}]
+    points = [{k: v for k, v in mod.DEFAULTS.items() if k in searched and in_range(searched[k], v)}]
     earlier = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
     if name != f"{feature_set}_tuned" and earlier.exists():
         params = json.loads(earlier.read_text(encoding="utf-8"))["params"]
-        point = {k: v for k, v in params.items() if k in searched}
+        point = {k: v for k, v in params.items() if k in searched and in_range(searched[k], v)}
         if point not in points:
             points.append(point)
     return points

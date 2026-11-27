@@ -113,8 +113,8 @@ Every method has its own folder in `src/04_data_mining/`; the baselines, which l
     uv run python -m src.04_data_mining.naive_bayes.train --features context      # lower reference among the learners
     uv run python -m src.04_data_mining.logistic_regression.train --features context
     uv run python -m src.04_data_mining.svm.train --features context              # linear SVM, probabilities by Platt scaling
-    uv run python -m src.04_data_mining.decision_tree.train --features context    # symbolic: tunes the depth, writes rules.txt
-    uv run python -m src.04_data_mining.random_forest.train --features context
+    uv run python -m src.04_data_mining.decision_tree.train --features context    # symbolic: tunes the depth, writes rules.txt and rules_best_first.txt (as many leaves, best-first) with their scores in readable.csv
+    uv run python -m src.04_data_mining.random_forest.train --features context    # --grow: add trees until the held-out loss stops falling; --extra: extremely randomised trees
     uv run python -m src.04_data_mining.gradient_boosting.train --features context
     uv run python -m src.04_data_mining.gradient_boosting.train --features engine
     uv run python -m src.04_data_mining.xgboost.train --features context          # --device cuda for an NVIDIA GPU
