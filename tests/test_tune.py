@@ -228,3 +228,13 @@ def test_monotone_only_for_the_boosting_models():
     assert tune.fit_options("xgboost", None, True) == {"monotone": True}
     with pytest.raises(SystemExit):
         tune.fit_options("random_forest", None, True)
+
+
+def test_search_settings_are_the_search_s_not_the_refit_s(tmp_path):
+    import json
+    run = tmp_path / "run.json"
+    run.write_text(json.dumps({"params": {"learning_rate": 0.05, "min_child_weight": 170.0},
+                               "tuning": {"best_of_search": {"learning_rate": 0.1, "min_child_weight": 10.0}}}))
+    assert tune.search_settings(run) == {"learning_rate": 0.1, "min_child_weight": 10.0}
+    run.write_text(json.dumps({"params": {"learning_rate": 0.1}}))          # a paper run: only its params
+    assert tune.search_settings(run) == {"learning_rate": 0.1}

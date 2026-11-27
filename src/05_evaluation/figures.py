@@ -1,6 +1,6 @@
 """Validation figures of the baseline and the best run of every method on the common test moves (used by validate.py).
 
-Writes roc_pr, calibration, gains, subgroups_gain and subgroups_pr_auc as .pdf and .png.
+Writes roc_pr, calibration, gains, subgroups_gain, subgroups_pr_auc and paired_differences as .pdf and .png.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 
 from src.common.metrics import calibration, f32, ranking
 from .groups import DIMENSIONS
@@ -196,3 +197,39 @@ def draw(y: np.ndarray, preds: dict, base: str | None, cuts: dict, sub: pd.DataF
         subgroups(sub, "pr_auc_over_rate", "PR-AUC / blunder rate", st, folder, "subgroups_pr_auc", 1)
         names.append("subgroups_pr_auc")
     return names
+
+
+def differences(diff: pd.DataFrame, reference: str, folder: Path, order: list[str] | None = None) -> None:
+    """Paired differences against the reference run (validate.py, differences.csv): every run's log-loss and PR-AUC
+    difference with its 95% interval, on the held-out and on the test games; points right of 0 favour the run. The
+    baselines are left out: they are so far behind that they would squeeze the learners onto the zero line."""
+    parts = [p for p in ("valid", "test") if p in set(diff["part"])]
+    runs = order or list(dict.fromkeys(diff["run"]))
+    runs = [r for r in runs if r in set(diff["run"]) and not r.split(":")[-1].startswith(("bucket_rate/", "baseline/"))]
+    if not runs:
+        return
+    fig, axes = plt.subplots(len(parts), 2, figsize=(WIDTH, 0.9 + 0.22 * len(runs) * len(parts)), squeeze=False,
+                             sharey=True, layout="constrained")
+    for row, part in zip(axes, parts):
+        d = diff[diff["part"] == part].set_index(["run", "score"])
+        for ax, score, label, flip in zip(row, ("log_loss", "pr_auc"), ("log loss", "PR-AUC"), (-1, 1)):
+            # log loss: lower is better, so it is drawn as reference minus run, and right of 0 favours the run
+            for i, run in enumerate(runs):
+                if (run, score) not in d.index:
+                    continue
+                r = d.loc[(run, score)]
+                lo, hi = sorted((flip * r["lo"], flip * r["hi"]))
+                good = lo > 0
+                bad = hi < 0
+                color = RUN_C[0] if good else ("#D55E00" if bad else MUTED)
+                ax.plot([lo, hi], [i, i], color=color, lw=1.6)
+                ax.plot(flip * r["difference"], i, "o", color=color, ms=3.5)
+            ax.axvline(0, color=INK, lw=.8)
+            ax.xaxis.set_major_locator(MaxNLocator(4))
+            ax.set_xlabel("better →" if part == parts[-1] else "")
+            ax.set_title(f"{label}, {'held-out' if part == 'valid' else 'test'} games", loc="left")
+        row[0].set_yticks(range(len(runs)), runs)
+        row[0].invert_yaxis()
+    fig.suptitle(f"Each run against {reference}, 95% intervals of paired resamples (blue: better, orange: worse)",
+                 color=MUTED, fontsize=7)
+    save(fig, folder, "paired_differences")

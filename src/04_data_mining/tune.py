@@ -96,15 +96,22 @@ def in_range(spec, value):
     return spec[1] <= value <= spec[2]
 
 
+def search_settings(run_json):
+    """The settings a run's search found, before the refit changed them (--refit-lr-factor, --check-counts); runs
+    without a search, or from before these options, have only their params."""
+    info = json.loads(run_json.read_text(encoding="utf-8"))
+    return dict(info.get("tuning", {}).get("best_of_search") or info["params"])
+
+
 def starting_points(method, feature_set, name, space="paper"):
-    """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run. A value
-    outside its range in the search (such as gamma 0 on a log scale) is left for the sampler to choose."""
+    """The settings an improved search tries first: the defaults, then the best of the <features>_tuned run's
+    search. A value outside its range in the search (such as gamma 0 on a log scale) is left for the sampler."""
     mod = method_module(method)
     searched = space_of(mod, space)
     points = [{k: v for k, v in mod.DEFAULTS.items() if k in searched and in_range(searched[k], v)}]
     earlier = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
     if name != f"{feature_set}_tuned" and earlier.exists():
-        params = json.loads(earlier.read_text(encoding="utf-8"))["params"]
+        params = search_settings(earlier)
         point = {k: v for k, v in params.items() if k in searched and in_range(searched[k], v)}
         if point not in points:
             points.append(point)
@@ -336,8 +343,12 @@ def main():
     tune_rows = None
     if args.params_from:
         run_folder = RUNS_ROOT / args.params_from / args.method / name
+        # the other run's final settings, refit changes included, so they are not applied a second time
         best = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))["params"]
         best.pop("device", None)
+        if args.refit_lr_factor != 1 or args.check_counts:
+            print("--params-from takes the other run's final settings: --refit-lr-factor and --check-counts ignored")
+            args.refit_lr_factor, args.check_counts = 1.0, False
         table = pd.DataFrame()
         print(f"{args.method} on {args.features}: settings of {run_folder}: {best}")
     else:

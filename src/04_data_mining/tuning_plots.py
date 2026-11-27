@@ -52,8 +52,10 @@ def history(table, objective, lower):
 
 
 def slices(table, space, objective):
-    """The score of every finished trial against each setting of the search space."""
+    """The score of every finished trial against each setting of the search space; trials the tuner stopped early
+    have no score and are marked at the bottom, so that one can see whether pruning favoured some settings."""
     done = table[table["state"] == "COMPLETE"]
+    stopped = table[table["state"] == "PRUNED"]
     keys = [k for k in space if k in done]
     cols = min(3, len(keys))
     rows = math.ceil(len(keys) / cols)
@@ -61,11 +63,16 @@ def slices(table, space, objective):
                              layout="constrained")
     for ax, k in zip(axes.flat, keys):
         spec = space[k]
-        x = done[k]
+        x, x_stopped = done[k], stopped[k]
         if spec[0] == "cat":
-            x = pd.Categorical(x.astype(str), categories=[str(v) for v in spec[1]]).codes
-            ax.set_xticks(range(len(spec[1])), [str(v) for v in spec[1]])
+            names = [str(v) for v in spec[1]]
+            x = pd.Categorical(x.astype(str), categories=names).codes
+            x_stopped = pd.Categorical(x_stopped.astype(str), categories=names).codes
+            ax.set_xticks(range(len(spec[1])), names)
         ax.scatter(x, done[objective], s=8, color=COLOR, alpha=.6)
+        if len(stopped):
+            ax.plot(x_stopped, np.full(len(stopped), 0.02), "|", color=MUTED, ms=7,
+                    transform=ax.get_xaxis_transform())
         if spec[0] != "cat" and spec[3]:
             ax.set_xscale("log")
             ax.xaxis.set_minor_formatter(NullFormatter())
@@ -74,6 +81,8 @@ def slices(table, space, objective):
         ax.set_visible(False)
     for ax in axes[:, 0]:
         ax.set_ylabel(objective.replace("_", " "))
+    if len(stopped):
+        fig.suptitle(f"| at the bottom: {len(stopped)} trials stopped early", color=MUTED, fontsize=7)
     return fig
 
 

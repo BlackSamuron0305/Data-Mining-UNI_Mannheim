@@ -326,6 +326,8 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
             del resampled
         diff = pd.concat(diffs, ignore_index=True)
         diff.to_csv(out_dir / "differences.csv", index=False)
+        (out_dir / "figures").mkdir(parents=True, exist_ok=True)
+        figures.differences(diff, reference, out_dir / "figures")
     del commons
     sub = None
     if "phase" in common:
