@@ -6,7 +6,8 @@ Usage:  uv run python -m src.05_evaluation.validate [--with SELECTION ...] [--be
 Scores every run in data/04_data_mining/<selection>/ on its own moves and on the moves that every run predicted, against the baseline
 bucket_rate/month, and writes the tables, intervals, figures and error analysis to data/05_evaluation/<selection>/.
 The intervals come with paired differences: every run minus the reference run (default: the best run) on the same
-resampled test games, in differences.csv.
+resampled games, for the held-out training games (choose on these) and the test games (report these), in
+differences.csv.
 """
 from __future__ import annotations
 
@@ -280,12 +281,14 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     base = baseline_of(runs)
     cut, own_valid_loss = cutoffs(runs)
     results, by_speed, cal = [], [], []
+    commons = {}
     for part in parts:
-        r, s, c, common = score_part(runs, part, base, cut)
+        r, s, c, commons[part] = score_part(runs, part, base, cut)
         results += r
         by_speed += s
         cal += c
-    # from here on, common holds the common test moves (test is the last part)
+    # from here on, common holds the common test moves
+    common = commons["test"]
     y = common[TARGET].to_numpy()
 
     res = pd.DataFrame(results)
@@ -308,15 +311,22 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     iv = None
     diff = None
     if n_boot > 0:
-        preds = {}
-        for r in runs:
-            preds[r] = common[r].to_numpy()
-        est, resampled = bootstrap.resample(y, common["game_id"].to_numpy(), preds, n_boot, BOOTSTRAP_BINS)
-        iv = bootstrap.interval_rows(est, resampled, base)
-        iv.to_csv(out_dir / "intervals.csv", index=False)
-        diff = bootstrap.differences(est, resampled, reference)
+        # paired differences on both parts: choose between runs on valid, report test
+        diffs = []
+        for part, moves in commons.items():
+            preds = {}
+            for r in runs:
+                preds[r] = moves[r].to_numpy()
+            est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot,
+                                                BOOTSTRAP_BINS)
+            if part == "test":
+                iv = bootstrap.interval_rows(est, resampled, base)
+                iv.to_csv(out_dir / "intervals.csv", index=False)
+            diffs.append(bootstrap.differences(est, resampled, reference).assign(part=part))
+            del resampled
+        diff = pd.concat(diffs, ignore_index=True)
         diff.to_csv(out_dir / "differences.csv", index=False)
-        del resampled
+    del commons
     sub = None
     if "phase" in common:
         sub = subgroup_scores(common, drawn, base)
@@ -352,12 +362,16 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
         order = test_common.sort_values("log_loss")["run"].tolist()
         lines += [f"## 95% intervals (test, {n_boot:,} resamples of whole games)", ""]
         lines += interval_table(iv, order) + [""]
-        if diff is not None and len(diff):
-            lines += [f"## Paired differences against {reference} (test, the same {n_boot:,} resamples)", "",
+        for part in parts:
+            d = diff[diff["part"] == part]
+            if not len(d):
+                continue
+            use = "choose on these" if part == "valid" else "report these"
+            lines += [f"## Paired differences against {reference} ({part}, {n_boot:,} resamples; {use})", "",
                       "Run minus reference: a negative log-loss and a positive PR-AUC difference favour the run. An "
-                      "interval that leaves out 0 is a difference larger than the chance of which test games were "
+                      "interval that leaves out 0 is a difference larger than the chance of which games were "
                       "drawn; \"better in\" is the share of resamples in which the run is better.", ""]
-            lines += difference_table(diff, order) + [""]
+            lines += difference_table(d, order) + [""]
 
     t = res[(res["run"] == best) & (res["part"] == "test") & (res["moves_on"] == "own")].iloc[0]
     how = "Chosen with --best" if by_flag else "Lowest valid log loss"
