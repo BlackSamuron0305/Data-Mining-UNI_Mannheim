@@ -123,6 +123,9 @@ def draw(run):
     """All tuning figures of one run, e.g. 'xgboost/engine_tuned'."""
     method = run.split("/")[0]
     run_dir = RUNS_DIR / run
+    if not json.loads((run_dir / "run.json").read_text(encoding="utf-8")).get("tuning"):
+        # e.g. decision_tree.train's own depth table: no search of tune.py
+        return run_dir, []
     table = pd.read_csv(run_dir / "tuning.csv")
     if "state" not in table:
         # a search from before the states were kept: every row with a score is a finished trial
@@ -152,7 +155,7 @@ def main():
     args = ap.parse_args()
     for run in args.run:
         folder, made = draw(run)
-        print(f"{folder}: {', '.join(made)}")
+        print(f"{folder}: {', '.join(made) or 'skipped, no search of tune.py'}")
 
 
 if __name__ == "__main__":
