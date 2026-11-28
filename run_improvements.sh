@@ -14,6 +14,8 @@
 #   FEATURES            feature set of the runs (default: engine)
 #   DEVICE              cpu or cuda, for XGBoost (default: cpu)
 #   TRIALS_XGB, TRIALS_GB, TRIALS_TREE, TRIALS_FOREST   trials of the improved searches (default 100, 40, 40, 30)
+#   CURVE_SIZES         millions of moves of the learning curves (default: 0.25 0.5 1 2 5 all); leave out "all" on
+#                       a machine with less than about 64 GB of memory, as forest and network then fit all moves
 #   SMOKE               1: a quick check on a small slice; only on a machine without real runs, delete
 #                       data/04_data_mining/<selection> and data/05_evaluation/<selection> afterwards
 #
@@ -35,6 +37,9 @@ METHODS="naive_bayes logistic_regression svm decision_tree random_forest gradien
 T_XGB=${TRIALS_XGB:-100}; T_GB=${TRIALS_GB:-40}; T_TREE=${TRIALS_TREE:-40}; T_FOREST=${TRIALS_FOREST:-30}
 SMALL=""
 SIZES=""
+if [ -n "${CURVE_SIZES:-}" ]; then
+  SIZES="--sizes $CURVE_SIZES"
+fi
 BOOT=""
 if [ "${SMOKE:-0}" = 1 ]; then
   SMALL="--max-games 3000"
