@@ -108,8 +108,8 @@ def load_study(run_dir, method, tuning):
         return None
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     storage = f"sqlite:///{db.resolve().as_posix()}"
-    name = tune.study_name(method, tuning.get("search", "paper"), tuning.get("space", "paper"),
-                           tuning.get("sampler", "tpe"), tuning.get("objective", "log_loss"))
+    name = tune.study_name(method, tuning.get("space", "paper"), tuning.get("sampler", "tpe"),
+                           tuning.get("objective", "log_loss"))
     if name not in optuna.get_all_study_names(storage):
         return None
     study = optuna.load_study(study_name=name, storage=storage)

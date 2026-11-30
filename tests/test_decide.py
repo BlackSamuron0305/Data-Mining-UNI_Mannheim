@@ -1,4 +1,4 @@
-"""Phase 2: every change tested against its own reference by the change log's criterion (decide.py)."""
+"""The changes that held, each tested against its reference by the change log's criterion (decide.py)."""
 import importlib
 import json
 
@@ -69,9 +69,11 @@ def test_every_change_names_runs_the_batch_makes():
         for r in (run, ref):
             if r == decide.BEST_SINGLE:
                 continue
-            name = r.split("/")[1]
-            name = name.replace("{F}", "${F}")
-            assert name in batch or f"--how {name}" in batch, r
+            method, name = r.split("/")
+            if method == "ensemble":
+                assert "src.04_data_mining.ensemble" in batch
+                continue
+            assert name.replace("{F}", "${F}") in batch, r
 
 
 def test_methods_ranges_cover_every_method():

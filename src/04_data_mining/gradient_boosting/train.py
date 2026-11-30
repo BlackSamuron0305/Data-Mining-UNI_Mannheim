@@ -2,7 +2,7 @@
 
 Usage:  uv run python -m src.04_data_mining.gradient_boosting.train [--features basic|context|engine]
             [--learning-rate 0.1] [--max-leaf-nodes 63] [--min-samples-leaf 200] [--l2-regularization 1.0]
-            [--max-iter 1000] [--max-features 1.0] [--max-depth none] [--monotone] [--max-games N] [--name NAME]
+            [--max-iter 1000] [--max-features 1.0] [--max-depth none] [--max-games N] [--name NAME]
 """
 import argparse
 
@@ -10,7 +10,6 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 
 from src.config import SEED
 from ..common import FEATURE_SETS, Fitted, features, fit_and_save, target
-from ..monotone import constraints as monotone_constraints
 
 METHOD = "gradient_boosting"
 DEFAULTS = {"learning_rate": 0.1, "max_leaf_nodes": 63, "min_samples_leaf": 200, "l2_regularization": 1.0,
@@ -21,7 +20,6 @@ SPACE = {"learning_rate": ("float", 0.02, 0.3, True), "max_leaf_nodes": ("int", 
 # XGBoost's colsample, and a depth limit beside the leaf count
 WIDE = {"max_features": ("float", 0.3, 1.0, False), "max_depth": ("cat", ["none", "4", "6", "8", "12"])}
 GRID = {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [31, 63, 127]}
-COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 PATIENCE = 30
 
 
@@ -33,14 +31,11 @@ def depth(value):
 
 
 def fit(fit_df, valid_df, cols, learning_rate=0.1, max_leaf_nodes=63, min_samples_leaf=200, l2_regularization=1.0,
-        max_iter=1000, max_features=1.0, max_depth="none", monotone=False):
-    constraints = None
-    if monotone:
-        constraints = monotone_constraints(cols)
+        max_iter=1000, max_features=1.0, max_depth="none"):
     m = HistGradientBoostingClassifier(learning_rate=learning_rate, max_leaf_nodes=max_leaf_nodes,
                                        min_samples_leaf=min_samples_leaf, l2_regularization=l2_regularization,
                                        max_iter=max_iter, max_features=max_features, max_depth=depth(max_depth),
-                                       monotonic_cst=constraints, early_stopping=True, n_iter_no_change=PATIENCE,
+                                       early_stopping=True, n_iter_no_change=PATIENCE,
                                        scoring="loss", categorical_features="from_dtype", random_state=SEED)
     m.fit(features(fit_df, cols), target(fit_df), X_val=features(valid_df, cols), y_val=target(valid_df))
     return Fitted(m, cols, info={"iterations": int(m.n_iter_)})
@@ -57,14 +52,12 @@ def main():
     ap.add_argument("--max-features", type=float, default=DEFAULTS["max_features"],
                     help="share of the features at every split")
     ap.add_argument("--max-depth", default=DEFAULTS["max_depth"], help="none or a number")
-    ap.add_argument("--monotone", action="store_true", help="the monotone constraints of monotone.py")
     ap.add_argument("--max-games", type=int, default=None)
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
     params = {"learning_rate": args.learning_rate, "max_leaf_nodes": args.max_leaf_nodes,
               "min_samples_leaf": args.min_samples_leaf, "l2_regularization": args.l2_regularization,
-              "max_iter": args.max_iter, "max_features": args.max_features, "max_depth": args.max_depth,
-              "monotone": args.monotone}
+              "max_iter": args.max_iter, "max_features": args.max_features, "max_depth": args.max_depth}
     fit_and_save(METHOD, fit, args.features, params, args.max_games, args.name)
 
 

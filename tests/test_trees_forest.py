@@ -23,30 +23,18 @@ def moves(n_games=300, plies=20, seed=0):
                          "b": b.astype(np.float32), "blunder": rng.random(n) < 1 / (1 + np.exp(-risk))})
 
 
-def test_tree_defaults_fit_the_paper_tree_and_wide_settings_reach_the_tree():
+def test_the_tree_grows_level_by_level_or_best_first():
     fit_df = moves()
     plain = tree.fit(fit_df, None, ["a", "b"], 4, 100)
-    assert plain.model.tree.criterion == "gini" and plain.model.tree.max_leaf_nodes is None
-    wide = tree.fit(fit_df, None, ["a", "b"], 6, 100, criterion="log_loss", min_impurity_decrease=1e-5,
-                    max_leaf_nodes=12, shrink=5, ccp_alpha=1e-6)
-    t = wide.model.tree
-    assert (t.criterion, t.min_impurity_decrease, t.max_leaf_nodes, t.ccp_alpha) == ("log_loss", 1e-5, 12, 1e-6)
-    assert wide.info["leaves"] <= 12
-    assert set(tree.WIDE) <= set(tune.space_of(tree, "wide"))
-
-
-def test_less_shrinkage_keeps_leaf_rates_closer_to_their_own_counts():
-    fit_df = moves()
-    strong = tree.fit(fit_df, None, ["a", "b"], 6, 50, shrink=5000).model
-    weak = tree.fit(fit_df, None, ["a", "b"], 6, 50, shrink=1).model
-    raw = weak.tree.tree_.value[:, 0, 1]
-    assert np.abs(weak.node_p - raw).max() < np.abs(strong.node_p - raw).max()
+    assert plain.model.tree.max_leaf_nodes is None and plain.info["leaves"] <= 16
+    best_first = tree.fit(fit_df, None, ["a", "b"], None, 100, max_leaf_nodes=12)
+    assert best_first.model.tree.max_leaf_nodes == 12 and best_first.info["leaves"] <= 12
 
 
 @pytest.mark.parametrize("leaves", [None, 16])
 def test_rules_give_every_leaf_its_own_moves_also_for_a_best_first_tree(leaves):
     fit_df = moves()
-    m = tree.fit(fit_df, None, ["a", "b"], None if leaves else 4, 50, max_leaf_nodes=leaves or 0).model
+    m = tree.fit(fit_df, None, ["a", "b"], None if leaves else 4, 50, max_leaf_nodes=leaves).model
     text = tree.rules(m, ["a", "b"])
     ours = [int(x.replace(",", "")) for x in re.findall(r"\(([\d,]+) moves\)", text)]
     # export_text with weights prints each leaf's move counts in the same order as the rules

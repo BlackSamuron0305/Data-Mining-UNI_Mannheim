@@ -1,13 +1,12 @@
-"""Phase 2 of the Model Change Log: every change tested against its own reference run, by the criterion written
-before the run, on the held-out games.
+"""The changes of the Model Change Log that held, each tested against the paper's run of its method (the ensemble
+against its best member), by the criterion written before the run, on the held-out games.
 
 Usage:  uv run python -m src.04_data_mining.decide [--features engine] [--bootstrap 1000]
 
 A change is kept if, on the held-out games, its paired difference against its reference favours it in log loss or in
 PR-AUC with a 95% interval that leaves out 0, and the other score is not clearly worse (its interval does not lie
-wholly on the worse side). Each change has its own reference, so that it is judged alone: the wider settings against
-the improved search, the refit against the same search without it, and so on (CHANGES). Changes whose runs do not
-exist yet are listed as missing.
+wholly on the worse side). Changes whose runs do not exist yet are listed as missing. The changes that failed this
+test are recorded in the change log, not here.
 
 Writes data/05_evaluation/<selection>/decisions.csv and decisions.md (a table to copy into the change log),
 figures/decisions (the intervals of every change) and methods_ranges.tex (the search ranges of every method, for the
@@ -33,21 +32,9 @@ BEST_SINGLE = "best single run"     # the ensemble's reference: the best run of 
 
 # change (as in the change log), the run it is about, its reference; {F} is the feature set
 CHANGES = [
-    ("Improved Optuna search (XGBoost)", "xgboost/{F}_search", "xgboost/{F}_tuned"),
-    ("Improved Optuna search (gradient boosting)", "gradient_boosting/{F}_search", "gradient_boosting/{F}_tuned"),
-    ("XGBoost: wider settings", "xgboost/{F}_wide", "xgboost/{F}_search"),
-    ("Gradient boosting: wider settings", "gradient_boosting/{F}_wide", "gradient_boosting/{F}_search"),
-    ("Refit: half learning rate, counts checked (XGBoost)", "xgboost/{F}_v2", "xgboost/{F}_wide"),
-    ("Refit: half learning rate, counts checked (gradient boosting)", "gradient_boosting/{F}_v2",
-     "gradient_boosting/{F}_wide"),
-    ("Monotone constraints (XGBoost)", "xgboost/{F}_mono", "xgboost/{F}_v2"),
-    ("Monotone constraints (gradient boosting)", "gradient_boosting/{F}_mono", "gradient_boosting/{F}_v2"),
-    ("Decision tree: wider settings", "decision_tree/{F}_wide", "decision_tree/{F}_tuned"),
-    ("Decision tree: counts checked", "decision_tree/{F}_v2", "decision_tree/{F}_wide"),
+    ("Gradient boosting: wider settings", "gradient_boosting/{F}_wide", "gradient_boosting/{F}_tuned"),
     ("Random forest: wider settings, growing", "random_forest/{F}_wide", "random_forest/{F}_tuned"),
-    ("Random forest: counts checked", "random_forest/{F}_v2", "random_forest/{F}_wide"),
     ("Ensemble, stacked", "ensemble/stack", BEST_SINGLE),
-    ("Ensemble, averaged", "ensemble/mean", BEST_SINGLE),
     # Jonas's changes: one line each, e.g. ("Logistic regression: splines", "logistic_regression/{F}_splines",
     # "logistic_regression/{F}_tuned")
 ]

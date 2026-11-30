@@ -20,17 +20,9 @@ from ..common import (FEATURE_SETS, Fitted, columns, folds, load, predictions, r
                                  target, tree_features)
 
 METHOD = "decision_tree"
-DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000, "criterion": "gini", "min_impurity_decrease": 0.0,
-            "max_leaf_nodes": 0, "shrink": SHRINK, "ccp_alpha": 0.0}
+DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000}
 SPACE = {"max_depth": ("int", 2, 24, False), "min_samples_leaf": ("int", 100, 10000, True)}
-# searched as well with tune.py --space wide: entropy (log_loss) beside Gini; the lecture's third pre-pruning rule,
-# a minimum gain per split; best-first growth up to max_leaf_nodes; the pull of the leaf rates towards the overall
-# rate; and cost-complexity pruning of the grown tree
-WIDE = {"criterion": ("cat", ["gini", "log_loss"]), "min_impurity_decrease": ("float", 1e-7, 1e-3, True),
-        "max_leaf_nodes": ("int", 16, 4096, True), "shrink": ("float", 1.0, 1000.0, True),
-        "ccp_alpha": ("float", 1e-7, 1e-4, True)}
 GRID = {"max_depth": [2, 3, 4, 5, 6, 8, 10, 12], "min_samples_leaf": [1000]}
-COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 
 
 class ShrunkTree:
@@ -48,15 +40,13 @@ class ShrunkTree:
         return np.column_stack([1 - p, p])
 
 
-def fit(fit_df, valid_df, cols, max_depth=8, min_samples_leaf=1000, criterion="gini", min_impurity_decrease=0.0,
-        max_leaf_nodes=0, shrink=SHRINK, ccp_alpha=0.0):
+def fit(fit_df, valid_df, cols, max_depth=8, min_samples_leaf=1000, max_leaf_nodes=None):
+    """max_leaf_nodes grows the tree best-first: the split with the largest gain next, up to that many leaves."""
     y = target(fit_df)
-    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf, criterion=criterion,
-                               min_impurity_decrease=min_impurity_decrease, max_leaf_nodes=max_leaf_nodes or None,
-                               ccp_alpha=ccp_alpha, random_state=SEED)
+    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf, max_leaf_nodes=max_leaf_nodes,
+                               random_state=SEED)
     t.fit(tree_features(fit_df, cols), y)
-    return Fitted(ShrunkTree(t, float(np.mean(y)), shrink), cols, inputs="tree",
-                  info={"leaves": int(t.get_n_leaves())})
+    return Fitted(ShrunkTree(t, float(np.mean(y))), cols, inputs="tree", info={"leaves": int(t.get_n_leaves())})
 
 
 def rules(m, names):

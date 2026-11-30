@@ -2,13 +2,12 @@
 scale, saved as a run of its own that validate.py scores like any other.
 
 Usage:  uv run python -m src.04_data_mining.ensemble [--runs xgboost/engine_tuned neural_network/engine_tuned ...]
-            [--how stack|mean] [--name NAME]
+            [--name NAME]
 
 Without --runs it takes the best run (lowest held-out log loss) of each of xgboost, gradient_boosting,
-neural_network and random_forest that exist. --how mean averages the members' log-odds. --how stack (the default)
-weighs them with a logistic regression fitted on the held-out games: the weights for the test games come from all
-held-out games, while each held-out game gets weights fitted on the other folds, so that its own score is not
-flattered. Only the moves that every member predicted are kept.
+neural_network and random_forest that exist. A logistic regression on the held-out games weighs the members (stacking):
+the weights for the test games come from all held-out games, while each held-out game gets weights fitted on the
+other folds, so that its own score is not flattered. Only the moves that every member predicted are kept.
 """
 import argparse
 import json
@@ -73,12 +72,9 @@ def cross_fitted(x, y, games, k=FOLDS):
     return p
 
 
-def combine(valid, test, runs, how):
-    """The ensemble's probabilities on the held-out and the test moves, and its weights."""
+def combine(valid, test, runs):
+    """The ensemble's probabilities on the held-out and the test moves, its weights and its intercept."""
     xv, xt = valid[runs].to_numpy(), test[runs].to_numpy()
-    if how == "mean":
-        weights = {r: 1 / len(runs) for r in runs}
-        return 1 / (1 + np.exp(-xv.mean(axis=1))), 1 / (1 + np.exp(-xt.mean(axis=1))), weights, 0.0
     y = valid[TARGET].to_numpy(dtype=int)
     p_valid = cross_fitted(xv, y, valid["game_id"].to_numpy())
     final = stacker(xv, y)
@@ -90,7 +86,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", nargs="+", metavar="METHOD/NAME", help="the members (default: the best run of "
                     + ", ".join(DEFAULT_METHODS) + ")")
-    ap.add_argument("--how", choices=["stack", "mean"], default="stack")
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
 
@@ -102,14 +97,14 @@ def main():
         if not (RUNS_DIR / r / "predictions_valid.parquet").exists():
             raise SystemExit(f"{r} is not a run in {RUNS_DIR}")
     valid, test = member_table(runs, "valid"), member_table(runs, "test")
-    p_valid, p_test, weights, intercept = combine(valid, test, runs, args.how)
+    p_valid, p_test, weights, intercept = combine(valid, test, runs)
 
-    name = args.name or args.how
+    name = args.name or "stack"
     preds = {"valid": valid[KEYS + [TARGET]].assign(p=p_valid), "test": test[KEYS + [TARGET]].assign(p=p_test)}
-    settings = {"features": "runs", "how": args.how, "members": runs, "weights": weights, "intercept": intercept,
-                "params": {"how": args.how, "members": runs}}
+    settings = {"features": "runs", "members": runs, "weights": weights, "intercept": intercept,
+                "params": {"members": runs}}
     d = save_run(METHOD, name, settings, preds, t0)
-    print(f"{d}: {args.how} of {len(runs)} runs on {len(valid):,} held-out and {len(test):,} test moves; "
+    print(f"{d}: stack of {len(runs)} runs on {len(valid):,} held-out and {len(test):,} test moves; "
           f"weights {json.dumps(weights)}")
 
 
