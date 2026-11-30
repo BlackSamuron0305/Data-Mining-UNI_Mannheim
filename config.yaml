@@ -9,9 +9,9 @@ data:
   start_with: raw
   also_download: []          # earlier steps to download as well, to look at them, e.g. [01_selection]
   raw_from: lichess           # the raw month: lichess (public, about 30 GB) or server (our copy, needs the keys in .env)
-  stockfish: download        # Stockfish columns in step 2: download (our results) or compute (about 250 core-hours)
+  stockfish: compute         # Stockfish columns in step 2: download (our results) or compute (about 250 core-hours)
 
-workers: 16                  # parallel processes, at most the number of cores
+workers: 10                  # parallel processes, at most the number of cores
 
 # ---------------------------------------------------------------------------------------------------------------
 # Fixed settings of the method: no longer read from here, the code takes them from src/settings.py.

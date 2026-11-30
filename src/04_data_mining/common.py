@@ -13,8 +13,9 @@ import joblib
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
+from sklearn.isotonic import IsotonicRegression
 
-from src.config import BOOKKEEPING, CFG, KEYS, RUNS_DIR, STOCKFISH_PREFIX, TARGET, TRANSFORMATION_DIR
+from src.config import BOOKKEEPING, CFG, KEYS, RUNS_DIR, SEED, STOCKFISH_PREFIX, TARGET, TRANSFORMATION_DIR
 from src.common.buckets import uniform
 from src.common.server import ensure
 
@@ -156,6 +157,96 @@ def split_games(df, frac, salt):
     return df[~in_second].reset_index(drop=True), df[in_second].reset_index(drop=True)
 
 
+def check_fitting_rows(df):
+    """Reject empty data, non-binary targets and rows marked as held out; test data must not be passed here."""
+    if df.empty or not df[TARGET].isin([0, 1]).all():
+        raise ValueError("fitting data must be nonempty with a binary blunder target")
+    if "fold" in df and not df["fold"].eq("train").all():
+        raise ValueError("only fitting rows (fold=train) may be sampled or used for calibration")
+
+
+def calibration_split(fit_df, frac=0.2, salt="ie500-calibration"):
+    """Fitting and calibration moves from disjoint whole games, both with blunders and non-blunders."""
+    check_fitting_rows(fit_df)
+    if not 0 < frac < 1:
+        raise ValueError("calibration fraction must be between 0 and 1")
+    if fit_df["game_id"].isna().any():
+        raise ValueError("calibration games must have game_id values")
+    train, cal = split_games(fit_df, frac, salt)
+    if train[TARGET].nunique() != 2 or cal[TARGET].nunique() != 2:
+        raise ValueError("fitting and calibration parts must each contain both classes; use more games or another split")
+    return train, cal
+
+
+def downsample(fit_df, max_moves=None, seed=SEED):
+    """Selected fitting moves and aligned inverse-selection weights: all blunders, a random share of the rest.
+
+    max_moves caps the number of rows, not their total weight. A kept non-blunder has weight n_other/n_kept; a
+    blunder has weight 1. The weights are not normalised, so their class totals match the original fitting data.
+    Only fitting rows may be sampled; calibration, validation and test data keep their original distribution.
+    """
+    check_fitting_rows(fit_df)
+    y = target(fit_df)
+    if np.unique(y).size != 2:
+        raise ValueError("downsampling needs both blunders and non-blunders")
+    if max_moves is not None and (isinstance(max_moves, bool) or not isinstance(max_moves, (int, np.integer))
+                                  or max_moves <= 0):
+        raise ValueError("max_moves must be a positive integer or None")
+    if max_moves is None or len(fit_df) <= max_moves:
+        return fit_df, np.ones(len(fit_df), dtype=np.float64)
+    blunders = np.flatnonzero(y == 1)
+    others = np.flatnonzero(y == 0)
+    n_keep = max_moves - len(blunders)
+    if n_keep < 1:
+        raise ValueError("max_moves must leave room for every blunder and at least one non-blunder")
+    kept_other = np.random.default_rng(seed).choice(others, size=n_keep, replace=False)
+    kept = np.sort(np.concatenate([blunders, kept_other]))
+    weights = np.where(y[kept] == 1, 1.0, len(others) / n_keep)
+    return fit_df.iloc[kept].reset_index(drop=True), weights
+
+
+def calibrate(fitted, fit_df, cal_df):
+    """An isotonic copy of a Fitted model; its underlying model is unchanged and calibration games are disjoint."""
+    check_fitting_rows(fit_df)
+    check_fitting_rows(cal_df)
+    if getattr(fitted, "calibrator", None) is not None:
+        raise ValueError("the model already has an isotonic calibrator")
+    if fit_df["game_id"].isna().any() or cal_df["game_id"].isna().any():
+        raise ValueError("fitting and calibration games must have game_id values")
+    if set(fit_df["game_id"]) & set(cal_df["game_id"]):
+        raise ValueError("fitting and calibration games overlap")
+    if cal_df[TARGET].nunique() != 2:
+        raise ValueError("calibration needs both blunders and non-blunders")
+    p = fitted.predict(cal_df)
+    if not np.isfinite(p).all() or np.any((p < 0) | (p > 1)):
+        raise ValueError("the model must produce finite probabilities in [0, 1]")
+    mapping = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(p, target(cal_df))
+    info = {**fitted.info, "calibration": "isotonic", "calibration_rows": len(cal_df),
+            "calibration_games": int(cal_df["game_id"].nunique())}
+    return Fitted(fitted.model, fitted.columns, fitted.inputs, info, list(fitted.history), calibrator=mapping)
+
+
+def fit_calibrated(fit_fn, fit_df, valid_df, cols, frac=0.2, max_moves=None, **params):
+    """Uncalibrated and isotonic versions of the same fit, with an unsampled calibration part.
+
+    fit_fn follows the learners' fit(fit_df, valid_df, cols, **params) signature. When rows are downsampled it must
+    also accept sample_weight and pass it to its learner; unsupported learners fail instead of dropping weights.
+    Validation games must be separate from all fitting and calibration games.
+    """
+    train, cal = calibration_split(fit_df, frac)
+    if valid_df is not None and set(fit_df["game_id"]) & set(valid_df["game_id"]):
+        raise ValueError("validation games overlap with fitting or calibration games")
+    sample, weights = downsample(train, max_moves)
+    if len(sample) < len(train):
+        if "sample_weight" in params:
+            raise ValueError("sample_weight is supplied by downsampling; do not pass it twice")
+        params["sample_weight"] = weights
+    fitted = fit_fn(sample, valid_df, cols, **params)
+    fitted.info.update({"fit_rows": len(sample), "original_fit_rows": len(train),
+                        "downsampled": len(sample) < len(train)})
+    return fitted, calibrate(fitted, train, cal)
+
+
 def features(df, cols):
     """The feature columns, booleans as numbers (src/03_transformation/encoding.py)."""
     return encoding.features(df, columns(cols))
@@ -174,12 +265,13 @@ def tree_features(df, cols):
 class Fitted:
     """A fitted model plus what it needs to turn moves into blunder probabilities."""
 
-    def __init__(self, model, columns, inputs="features", info=None, history=None):
+    def __init__(self, model, columns, inputs="features", info=None, history=None, calibrator=None):
         self.model = model
         self.columns = list(columns)
         self.inputs = inputs
         self.info = info or {}
         self.history = history or []
+        self.calibrator = calibrator
 
     def x(self, df):
         if self.inputs == "tree":
@@ -192,6 +284,9 @@ class Fitted:
         parts = []
         for start in range(0, len(df), batch):
             p = self.model.predict_proba(self.x(df.iloc[start:start + batch]))[:, 1]
+            # Older saved Fitted objects have no calibrator attribute.
+            if getattr(self, "calibrator", None) is not None:
+                p = self.calibrator.predict(p)
             parts.append(np.asarray(p, dtype=np.float64))
         if not parts:
             return np.empty(0)
