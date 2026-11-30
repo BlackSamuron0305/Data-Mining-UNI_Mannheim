@@ -349,7 +349,8 @@ def main():
     print(f"best: {best}")
     best.update(options)
 
-    refit_df = cap_moves(fit_df, refit_moves or None, "ie500-refit")
+    method_sampling = any(best.get(k) is not None for k in ("fit_moves", "downsample_moves"))
+    refit_df = fit_df if method_sampling else cap_moves(fit_df, refit_moves or None, "ie500-refit")
     del fit_df
     mod = method_module(args.method)
     m = mod.fit(refit_df, valid, cols, **best)
@@ -362,6 +363,7 @@ def main():
         tuning = {"sampler": args.sampler, "space": args.space, "objective": args.objective, "trials": len(table),
                   "trials_ok": int(states.get("COMPLETE", 0)), "trials_pruned": int(states.get("PRUNED", 0)),
                   "tune_moves": args.tune_moves, "refit_max_moves": refit_moves, "device": args.device}
+    tuning["method_sampling"] = method_sampling
     settings = {"features": args.features, **best, "params": best, "max_train_games": args.max_games,
                 "tuning": tuning}
     extra = {"fit_rows": len(refit_df)}
@@ -372,7 +374,8 @@ def main():
         pd.DataFrame(m.history).to_csv(d / "history.csv", index=False)
     if hasattr(mod, "save_artifacts"):
         mod.save_artifacts(m, d)
-    print(f"{d}: refitted on {len(refit_df):,} moves, valid {len(valid):,}, test {len(test):,}")
+    fit_rows = m.info.get("fit_rows", len(refit_df))
+    print(f"{d}: refitted on {fit_rows:,} moves, valid {len(valid):,}, test {len(test):,}")
 
 
 if __name__ == "__main__":

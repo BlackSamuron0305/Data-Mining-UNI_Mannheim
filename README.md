@@ -132,6 +132,9 @@ Naive Bayes also supports discretised inputs, validation-guided forward selectio
 fitting games. The [Naive Bayes README](src/04_data_mining/naive_bayes/README.md) describes their separate
 experiments, fixed-variant tuning and selection/binning artifacts.
 
+The [SVM README](src/04_data_mining/svm/README.md) describes approximate RBF features, batched SGD, class-cost
+experiments, matched calibration and uniform/weighted fitting caps. These variants are selected independently.
+
 ### Shared numeric helpers
 
 `src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:
