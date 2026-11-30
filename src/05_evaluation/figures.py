@@ -204,8 +204,11 @@ def differences(diff: pd.DataFrame, reference: str, folder: Path, order: list[st
     difference with its 95% interval, on the held-out and on the test games; points right of 0 favour the run. The
     baselines are left out: they are so far behind that they would squeeze the learners onto the zero line."""
     parts = [p for p in ("valid", "test") if p in set(diff["part"])]
-    runs = order or list(dict.fromkeys(diff["run"]))
-    runs = [r for r in runs if r in set(diff["run"]) and not r.split(":")[-1].startswith(("bucket_rate/", "baseline/"))]
+    if order is None:
+        # closest to the reference first: by the log-loss difference on the held-out games
+        ll = diff[(diff["part"] == parts[0]) & (diff["score"] == "log_loss")]
+        order = ll.sort_values("difference")["run"].tolist()
+    runs = [r for r in order if r in set(diff["run"]) and not r.split(":")[-1].startswith(("bucket_rate/", "baseline/"))]
     if not runs:
         return
     fig, axes = plt.subplots(len(parts), 2, figsize=(WIDTH, 0.9 + 0.22 * len(runs) * len(parts)), squeeze=False,

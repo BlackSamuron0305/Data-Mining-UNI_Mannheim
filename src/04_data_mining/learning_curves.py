@@ -17,6 +17,7 @@ import time
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import NullFormatter
 
 from src.config import RUNS_DIR
 from src.common.metrics import scores
@@ -81,7 +82,7 @@ def draw_one(table, title):
     for ax, score, label in zip(axes, ("log_loss", "pr_auc"), ("log loss", "PR-AUC")):
         ax.plot(table["moves"], table[f"{score}_valid"], "o-", color=PART_COLOR["test"], ms=3, label="held-out games")
         ax.plot(table["moves"], table[f"{score}_fit"], "o--", color=PART_COLOR["train"], ms=3, label="fitting moves")
-        ax.set_xscale("log")
+        log_axis(ax, table["moves"])
         ax.set_xlabel("fitting moves")
         ax.set_ylabel(label)
     axes[0].legend()
@@ -89,17 +90,26 @@ def draw_one(table, title):
     return fig
 
 
+def log_axis(ax, moves):
+    """A log x-axis of moves, labelled at the measured sizes in millions."""
+    ax.set_xscale("log")
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xticks(moves, [f"{m / 1e6:.2g}M" for m in moves])
+
+
 def draw_all(tables):
-    """The held-out log loss and PR-AUC of every curve, one line per method and feature set."""
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, WIDTH / 2.6), layout="constrained")
+    """The held-out log loss and PR-AUC of every curve, one line per method and feature set; the legend below."""
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, WIDTH / 2.3), layout="constrained")
     for name, t in sorted(tables.items()):
         for ax, score in zip(axes, ("log_loss", "pr_auc")):
-            ax.plot(t["moves"], t[f"{score}_valid"], "o-", ms=3, label=name.replace("_", " "))
+            ax.plot(t["moves"], t[f"{score}_valid"], "o-", ms=3, label=name.removesuffix("_engine").replace("_", " "))
+    sizes = sorted({m for t in tables.values() for m in t["moves"]})
     for ax, label in zip(axes, ("held-out log loss", "held-out PR-AUC")):
-        ax.set_xscale("log")
+        log_axis(ax, sizes)
         ax.set_xlabel("fitting moves")
         ax.set_ylabel(label)
-    axes[1].legend(fontsize=6)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncol=4, fontsize=6)
     return fig
 
 
