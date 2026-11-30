@@ -128,6 +128,10 @@ Logistic regression also has separate spline, interaction and elastic-net varian
 The [logistic regression README](src/04_data_mining/logistic_regression/README.md) explains their comparisons,
 fixed-variant tuning and named coefficient exports.
 
+Naive Bayes also supports discretised inputs, validation-guided forward selection and calibration with separate
+fitting games. The [Naive Bayes README](src/04_data_mining/naive_bayes/README.md) describes their separate
+experiments, fixed-variant tuning and selection/binning artifacts.
+
 ### Shared numeric helpers
 
 `src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:

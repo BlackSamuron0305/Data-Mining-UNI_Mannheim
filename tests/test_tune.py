@@ -127,9 +127,9 @@ def test_in_range():
     assert not tune.in_range(("int", 1, 5, False), True)
 
 
-def test_tree_and_logistic_models_have_a_wide_space():
+def test_models_with_extended_variants_have_a_wide_space():
     wide = [m for m in tune.METHODS if hasattr(tune.method_module(m), "WIDE")]
-    assert wide == ["logistic_regression", "random_forest", "gradient_boosting"]
+    assert wide == ["naive_bayes", "logistic_regression", "random_forest", "gradient_boosting"]
     assert set(tune.space_of(xgb_train, "wide")) == set(xgb_train.SPACE)
 
 
