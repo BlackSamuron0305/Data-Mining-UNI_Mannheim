@@ -40,22 +40,30 @@ def method_module(method):
     return importlib.import_module(f"src.04_data_mining.{method}.train")
 
 
-def space_of(mod, space="paper"):
+def space_of(mod, space="paper", options=None):
     """The settings a search tries and their ranges: the method's SPACE, plus its WIDE settings for --space wide."""
+    if hasattr(mod, "search_space"):
+        return mod.search_space(space, options)
     out = dict(mod.SPACE)
     if space == "wide":
         out.update(getattr(mod, "WIDE", {}))
-    return out
+    return {k: v for k, v in out.items() if k not in (options or {})}
 
 
-def suggest(trial, mod, sampler, space="paper"):
+def grid_of(mod, options=None):
+    """The learner's active grid, excluding fixed fit options."""
+    grid = mod.search_grid(options) if hasattr(mod, "search_grid") else mod.GRID
+    return {k: v for k, v in grid.items() if k not in (options or {})}
+
+
+def suggest(trial, mod, sampler, space="paper", options=None):
     """The settings of one trial, from GRID or from the ranges of the search space."""
     params = {}
     if sampler == "grid":
-        for k, values in mod.GRID.items():
+        for k, values in grid_of(mod, options).items():
             params[k] = trial.suggest_categorical(k, values)
         return params
-    for k, spec in space_of(mod, space).items():
+    for k, spec in space_of(mod, space, options).items():
         if spec[0] == "float":
             params[k] = trial.suggest_float(k, spec[1], spec[2], log=spec[3])
         elif spec[0] == "int":
@@ -86,11 +94,11 @@ def in_range(spec, value):
     return spec[1] <= value <= spec[2]
 
 
-def starting_points(method, feature_set, name, space="paper"):
+def starting_points(method, feature_set, name, space="paper", options=None):
     """The first trials of a wide search: the defaults, then the settings of the <features>_tuned run. A value outside
     its range in the search is left for the sampler."""
     mod = method_module(method)
-    searched = space_of(mod, space)
+    searched = space_of(mod, space, options)
     points = [{k: v for k, v in mod.DEFAULTS.items() if k in searched and in_range(searched[k], v)}]
     earlier = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
     if name != f"{feature_set}_tuned" and earlier.exists():
@@ -118,8 +126,9 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
     mod = method_module(method)
     wide = space == "wide" and sampler != "grid"
     if sampler == "grid":
-        trials = min(trials, math.prod(len(v) for v in mod.GRID.values()))
-        optuna_sampler = optuna.samplers.GridSampler(mod.GRID, seed=SEED)
+        grid = grid_of(mod, options)
+        trials = min(trials, math.prod(len(v) for v in grid.values()))
+        optuna_sampler = optuna.samplers.GridSampler(grid, seed=SEED)
     else:
         optuna_sampler = optuna.samplers.TPESampler(seed=SEED, n_startup_trials=min(10, max(trials // 3, 1)),
                                                     multivariate=wide)
@@ -129,17 +138,22 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
     direction = "minimize" if objective in LOWER_IS_BETTER else "maximize"
     study = optuna.create_study(direction=direction, sampler=optuna_sampler, pruner=pruner, storage=storage,
                                 study_name=study_name(method, space, sampler, objective), load_if_exists=True)
+    fixed = {k: v for k, v in options.items() if k != "device"}
+    if study.trials and study.user_attrs.get("fit_options", {}) != fixed:
+        raise ValueError("this search used different fixed fit options; use a new run name or --fresh")
+    study.set_user_attr("fit_options", fixed)
     if wide and not study.trials:
         for point in enqueue:
             study.enqueue_trial(point)
-    reports = wide and "report" in inspect.signature(mod.fit).parameters
-    searched = space_of(mod, space)
+    reports = wide and objective == "log_loss" and "report" in inspect.signature(mod.fit).parameters
+    searched = space_of(mod, space, options)
     y_valid = target(valid)
 
     def run_trial(trial):
         t0 = time.time()
         params = dict(mod.DEFAULTS)
-        params.update(suggest(trial, mod, sampler, space))
+        params.update(suggest(trial, mod, sampler, space, options))
+        params.update(options)
         progress = {}
         if reports:
             def report(step, value):
@@ -149,7 +163,7 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
                     raise optuna.TrialPruned(f"behind the median at step {step}")
             progress["report"] = report
         try:
-            m = mod.fit(fit_df, valid, cols, **params, **options, **progress)
+            m = mod.fit(fit_df, valid, cols, **params, **progress)
             s = scores(y_valid, m.predict(valid))
         except optuna.TrialPruned as e:
             print(f"trial {trial.number:3d}: stopped, {e}, {time.time() - t0:.0f} s")
@@ -161,13 +175,15 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
             raise
         for k in OBJECTIVES:
             trial.set_user_attr(k, s[k])
+        for k, v in fixed.items():
+            trial.set_user_attr(k, v)
         for k, v in m.info.items():
             trial.set_user_attr(k, v)
         trial.set_user_attr("seconds", round(time.time() - t0, 1))
 
         shown = []
         for k, v in params.items():
-            if k in searched or k in mod.GRID:
+            if k in searched or k in grid_of(mod, options):
                 shown.append(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}")
         text = ", ".join(shown)
         for k, v in m.info.items():
@@ -187,16 +203,25 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
     table.to_csv(csv_path, index=False)
     best = dict(mod.DEFAULTS)
     best.update(study.best_trial.params)
+    best.update(options)
     return best, table
 
 
-def fit_options(method, device=None):
-    """Settings passed to every fit but never searched: the device (cpu or cuda), for a method that has one."""
-    if not device:
-        return {}
-    if "device" not in inspect.signature(method_module(method).fit).parameters:
-        raise SystemExit(f"--device: {method} runs on the CPU only")
-    return {"device": device}
+def fit_options(method, device=None, overrides=None):
+    """Validated settings fixed for every fit, such as a logistic variant or the device."""
+    if overrides is not None and not isinstance(overrides, dict):
+        raise ValueError("--fit-options must be a JSON object")
+    options = dict(overrides or {})
+    allowed = inspect.signature(method_module(method).fit).parameters
+    forbidden = {"fit_df", "valid_df", "cols", "sample_weight", "report"}
+    for k, v in options.items():
+        if k not in allowed or k in forbidden or not isinstance(v, (str, int, float, bool, type(None))):
+            raise ValueError(f"unsupported fixed fit option for {method}: {k}")
+    if device:
+        if "device" not in allowed:
+            raise SystemExit(f"--device: {method} runs on the CPU only")
+        options["device"] = device
+    return options
 
 
 def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None, space="paper"):
@@ -207,7 +232,7 @@ def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None,
     if "state" in table:
         ok = table[table["state"] == "COMPLETE"]
     ok = ok.sort_values(objective, ascending=objective in LOWER_IS_BETTER)
-    keys = [key for key in {**space_of(mod, space), **mod.GRID} if key in ok.columns]
+    keys = [key for key in {**space_of(mod, space, options), **grid_of(mod, options)} if key in ok.columns]
 
     # the two best distinct settings
     candidates = {}
@@ -237,7 +262,8 @@ def cv_check(method, tune_df, cols, table, objective, k, csv_path, options=None,
         hold_i = tune_df[fold == i].reset_index(drop=True)
         for label, params in candidates.items():
             t0 = time.time()
-            m = mod.fit(fit_i, hold_i, cols, **params, **options)
+            params.update(options)
+            m = mod.fit(fit_i, hold_i, cols, **params)
             s = scores(target(hold_i), m.predict(hold_i))
             row = {"setting": label, "fold": i}
             for c in keys:
@@ -278,6 +304,7 @@ def main():
                     help="no trials: refit the settings of the same run of this selection (e.g. stratified)")
     ap.add_argument("--device", default=None, help="cpu or cuda for every fit, for methods that have one (xgboost)")
     ap.add_argument("--max-games", type=int, default=None)
+    ap.add_argument("--fit-options", default="{}", help="JSON object of fixed fit parameters, e.g. a logistic variant")
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
 
@@ -287,8 +314,14 @@ def main():
     if args.sampler == "grid" and args.trials is None:
         trials = 10 ** 6
     refit_moves = (TUNING.get("refit_max_moves") or {}).get(args.method)
+    try:
+        overrides = json.loads(args.fit_options)
+        options = fit_options(args.method, args.device, overrides)
+    except ValueError as e:
+        ap.error(str(e))
+    if overrides and args.name is None:
+        ap.error("give a new --name with --fit-options to preserve the reference run")
     cols = columns(args.features)
-    options = fit_options(args.method, args.device)
 
     fit_df, valid = folds(load("train", args.features, args.max_games))
     if args.params_from:
@@ -307,17 +340,19 @@ def main():
             db.unlink(missing_ok=True)
         best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path,
                            storage=f"sqlite:///{db.resolve().as_posix()}",
-                           enqueue=starting_points(args.method, args.features, name, args.space), options=options,
+                           enqueue=starting_points(args.method, args.features, name, args.space, options), options=options,
                            space=args.space)
         if args.cv and args.cv > 1:
             cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"),
                      options, args.space)
         del tune_df
     print(f"best: {best}")
+    best.update(options)
 
     refit_df = cap_moves(fit_df, refit_moves or None, "ie500-refit")
     del fit_df
-    m = method_module(args.method).fit(refit_df, valid, cols, **best, **options)
+    mod = method_module(args.method)
+    m = mod.fit(refit_df, valid, cols, **best)
     test = load("test", args.features)
 
     if args.params_from:
@@ -335,6 +370,8 @@ def main():
                  extra=extra)
     if m.history:
         pd.DataFrame(m.history).to_csv(d / "history.csv", index=False)
+    if hasattr(mod, "save_artifacts"):
+        mod.save_artifacts(m, d)
     print(f"{d}: refitted on {len(refit_df):,} moves, valid {len(valid):,}, test {len(test):,}")
 
 

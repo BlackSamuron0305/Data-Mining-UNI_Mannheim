@@ -124,6 +124,10 @@ Hyperparameters are command-line options (`--help` of each method); give every s
 
 `--max-games N` trains on a random subset of the training games for a quick run. A new method goes into a new folder `src/04_data_mining/<method>/train.py` with a `fit` function (and `DEFAULTS`, `SPACE`, `GRID` for the tuning) and saves its run with `save_run` of `src/04_data_mining/common.py`. A new text column needs its values in `CATEGORIES` of `src/03_transformation/encoding.py`.
 
+Logistic regression also has separate spline, interaction and elastic-net variants, plus batched SGD training.
+The [logistic regression README](src/04_data_mining/logistic_regression/README.md) explains their comparisons,
+fixed-variant tuning and named coefficient exports.
+
 ### Shared numeric helpers
 
 `src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:

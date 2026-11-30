@@ -223,7 +223,8 @@ def calibrate(fitted, fit_df, cal_df):
     mapping = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(p, target(cal_df))
     info = {**fitted.info, "calibration": "isotonic", "calibration_rows": len(cal_df),
             "calibration_games": int(cal_df["game_id"].nunique())}
-    return Fitted(fitted.model, fitted.columns, fitted.inputs, info, list(fitted.history), calibrator=mapping)
+    return Fitted(fitted.model, fitted.columns, fitted.inputs, info, list(fitted.history), calibrator=mapping,
+                  predict_batch=getattr(fitted, "predict_batch", None))
 
 
 def fit_calibrated(fit_fn, fit_df, valid_df, cols, frac=0.2, max_moves=None, **params):
@@ -265,13 +266,14 @@ def tree_features(df, cols):
 class Fitted:
     """A fitted model plus what it needs to turn moves into blunder probabilities."""
 
-    def __init__(self, model, columns, inputs="features", info=None, history=None, calibrator=None):
+    def __init__(self, model, columns, inputs="features", info=None, history=None, calibrator=None, predict_batch=None):
         self.model = model
         self.columns = list(columns)
         self.inputs = inputs
         self.info = info or {}
         self.history = history or []
         self.calibrator = calibrator
+        self.predict_batch = predict_batch
 
     def x(self, df):
         if self.inputs == "tree":
@@ -280,7 +282,7 @@ class Fitted:
 
     def predict(self, df):
         """Blunder probability of every move, in batches to keep the memory down."""
-        batch = PREDICT_BATCH
+        batch = getattr(self, "predict_batch", None) or PREDICT_BATCH
         parts = []
         for start in range(0, len(df), batch):
             p = self.model.predict_proba(self.x(df.iloc[start:start + batch]))[:, 1]
