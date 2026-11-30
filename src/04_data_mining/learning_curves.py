@@ -12,16 +12,18 @@ those of the method's <features>_tuned run, else its defaults. Each size is scor
 figures/; no run.json, so validate.py does not take the fits for runs.
 """
 import argparse
+import json
 import time
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import NullFormatter
 
 from src.config import RUNS_DIR
 from src.common.metrics import scores
 from src.common.plot_style import INK, PART_COLOR, WIDTH, save
 from .common import FEATURE_SETS, cap_moves, columns, folds, load, target
-from .tune import METHODS, fit_options, method_module, search_settings
+from .tune import METHODS, fit_options, method_module
 
 OUT = RUNS_DIR / "learning_curves"
 SIZES = ["0.25", "0.5", "1", "2", "5", "all"]   # millions of fitting moves
@@ -29,14 +31,12 @@ SCORE_FIT_MOVES = 1_000_000
 
 
 def settings_of(method, feature_set):
-    """The settings the search of the method's <features>_tuned run found, else its defaults, and where they come
-    from. The search's settings, not the refit's: leaf sizes scaled up for all fitting moves would hold the small
-    sizes back."""
+    """The settings of the method's <features>_tuned run, else its defaults, and where they come from."""
     mod = method_module(method)
     params = dict(mod.DEFAULTS)
     path = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
     if path.exists():
-        params.update(search_settings(path))
+        params.update(json.loads(path.read_text(encoding="utf-8"))["params"])
         params.pop("device", None)
         return params, str(path.parent)
     return params, "defaults"
@@ -82,7 +82,7 @@ def draw_one(table, title):
     for ax, score, label in zip(axes, ("log_loss", "pr_auc"), ("log loss", "PR-AUC")):
         ax.plot(table["moves"], table[f"{score}_valid"], "o-", color=PART_COLOR["test"], ms=3, label="held-out games")
         ax.plot(table["moves"], table[f"{score}_fit"], "o--", color=PART_COLOR["train"], ms=3, label="fitting moves")
-        ax.set_xscale("log")
+        log_axis(ax, table["moves"])
         ax.set_xlabel("fitting moves")
         ax.set_ylabel(label)
     axes[0].legend()
@@ -90,17 +90,26 @@ def draw_one(table, title):
     return fig
 
 
+def log_axis(ax, moves):
+    """A log x-axis of moves, labelled at the measured sizes in millions."""
+    ax.set_xscale("log")
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xticks(moves, [f"{m / 1e6:.2g}M" for m in moves])
+
+
 def draw_all(tables):
-    """The held-out log loss and PR-AUC of every curve, one line per method and feature set."""
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, WIDTH / 2.6), layout="constrained")
+    """The held-out log loss and PR-AUC of every curve, one line per method and feature set; the legend below."""
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, WIDTH / 2.3), layout="constrained")
     for name, t in sorted(tables.items()):
         for ax, score in zip(axes, ("log_loss", "pr_auc")):
-            ax.plot(t["moves"], t[f"{score}_valid"], "o-", ms=3, label=name.replace("_", " "))
+            ax.plot(t["moves"], t[f"{score}_valid"], "o-", ms=3, label=name.removesuffix("_engine").replace("_", " "))
+    sizes = sorted({m for t in tables.values() for m in t["moves"]})
     for ax, label in zip(axes, ("held-out log loss", "held-out PR-AUC")):
-        ax.set_xscale("log")
+        log_axis(ax, sizes)
         ax.set_xlabel("fitting moves")
         ax.set_ylabel(label)
-    axes[1].legend(fontsize=6)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncol=4, fontsize=6)
     return fig
 
 

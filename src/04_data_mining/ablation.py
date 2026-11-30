@@ -1,7 +1,7 @@
 """Feature-group ablation: one model fitted with all features, without each group, and with each group alone.
 
 Usage:  uv run python -m src.04_data_mining.ablation [--method xgboost|gradient_boosting] [--features context|engine]
-            [--device cpu|cuda] [--monotone] [--max-games N]
+            [--device cpu|cuda] [--max-games N]
 
 Uses the settings of the tuned run <method>/<features>_tuned if it exists, else the defaults, and writes
 data/04_data_mining/<selection>/ablation/<method>_<features>_<variant>/.
@@ -44,7 +44,6 @@ def main():
     ap.add_argument("--method", choices=["xgboost", "gradient_boosting"], default="xgboost")
     ap.add_argument("--features", choices=["context", "engine"], default="context")
     ap.add_argument("--device", default=None, help="cpu or cuda (xgboost only)")
-    ap.add_argument("--monotone", action="store_true", help="the monotone constraints of monotone.py")
     ap.add_argument("--max-games", type=int, default=None)
     args = ap.parse_args()
 
@@ -52,7 +51,7 @@ def main():
     fit_moves = TUNING.get("ablation_max_moves")
     params, source = settings_of(args.method, args.features)
     params.pop("device", None)
-    params.update(fit_options(args.method, args.device, args.monotone))
+    params.update(fit_options(args.method, args.device))
     todo = variants(args.features)
     fit_df, valid = folds(load("train", args.features, args.max_games))
     fit_df = cap_moves(fit_df, fit_moves or None, "ie500-ablation")

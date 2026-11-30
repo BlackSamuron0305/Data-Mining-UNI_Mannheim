@@ -6,7 +6,7 @@ Usage:  uv run python -m src.04_data_mining.random_forest.train [--features basi
 
 --extra draws every split's threshold at random (extremely randomised trees) instead of searching the best one.
 --grow adds GROW_STEP trees at a time, up to MAX_TREES, until the held-out log loss stops falling (n_estimators is
-then ignored); with tune.py --search improved --space wide the tuner may stop a weak forest on the way.
+then ignored); with tune.py --space wide the tuner may stop a weak forest on the way.
 """
 import argparse
 
@@ -28,7 +28,6 @@ SPACE = {"min_samples_leaf": ("int", 5, 2000, True), "max_features": ("cat", ["s
 WIDE = {"max_samples": ("float", 0.05, 0.5, True), "max_features": ("float", 0.1, 0.8, False),
         "criterion": ("cat", ["gini", "log_loss"]), "extra": ("cat", [False, True]), "grow": ("cat", [True])}
 GRID = {"min_samples_leaf": [100, 200, 500], "max_features": ["sqrt", "0.5"]}
-COUNTS = ("min_samples_leaf",)   # settings in moves: tune.py --check-counts scales them to the refit's size
 
 
 def parse_max_features(value):

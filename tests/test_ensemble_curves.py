@@ -35,8 +35,8 @@ def test_logit_is_the_inverse_of_the_sigmoid_and_safe_at_the_edges():
 def test_stacking_beats_each_member_and_the_plain_mean():
     valid, test = members(), members(seed=1)
     runs = ["run/a", "run/b"]
-    p_valid, p_test, weights, _ = ensemble.combine(valid, test, runs, "stack")
-    p_mean = ensemble.combine(valid, test, runs, "mean")[1]
+    p_valid, p_test, weights, _ = ensemble.combine(valid, test, runs)
+    p_mean = 1 / (1 + np.exp(-test[runs].mean(axis=1)))
     y = test["blunder"].to_numpy()
     loss = move_loss(y, p_test).mean()
     for r in runs:
