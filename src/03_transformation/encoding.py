@@ -10,7 +10,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import MissingIndicator, SimpleImputer
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OneHotEncoder, QuantileTransformer, StandardScaler
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, QuantileTransformer, StandardScaler
 
 from src.config import CFG, SEED
 from src.common.buckets import SPEEDS, uniform
@@ -65,17 +65,21 @@ def tree_features(df, cols):
 
 
 def scaler(name="standard"):
-    """standard: mean 0 and spread 1; quantile: every column reshaped into a bell curve."""
+    """A numeric scaler: standard, quantile (a bell curve), or minmax (training values in [-1, 1])."""
+    if name == "standard":
+        return StandardScaler()
     if name == "quantile":
         return QuantileTransformer(output_distribution="normal", subsample=200_000, random_state=SEED)
-    return StandardScaler()
+    if name == "minmax":
+        return MinMaxScaler(feature_range=(-1, 1))
+    raise ValueError(f"unknown scaler {name!r}: standard, quantile or minmax")
 
 
 def numeric_prep(cols, scale=None):
     """For the models that need numbers on one scale (logistic regression, SVM, Naive Bayes, neural network): median
     fill plus missing indicators, then scaling; categorical features one-hot encoded."""
-    if scale is None:
-        scale = scaler()
+    if scale is None or isinstance(scale, str):
+        scale = scaler(scale or "standard")
     cat = [c for c in cols if c in CATEGORICAL]
     num = [c for c in cols if c not in CATEGORICAL]
     return ColumnTransformer([

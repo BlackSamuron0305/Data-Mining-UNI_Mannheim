@@ -124,6 +124,45 @@ Hyperparameters are command-line options (`--help` of each method); give every s
 
 `--max-games N` trains on a random subset of the training games for a quick run. A new method goes into a new folder `src/04_data_mining/<method>/train.py` with a `fit` function (and `DEFAULTS`, `SPACE`, `GRID` for the tuning) and saves its run with `save_run` of `src/04_data_mining/common.py`. A new text column needs its values in `CATEGORIES` of `src/03_transformation/encoding.py`.
 
+Logistic regression also has separate spline, interaction and elastic-net variants, plus batched SGD training.
+The [logistic regression README](src/04_data_mining/logistic_regression/README.md) explains their comparisons,
+fixed-variant tuning and named coefficient exports.
+
+Naive Bayes also supports discretised inputs, validation-guided forward selection and calibration with separate
+fitting games. The [Naive Bayes README](src/04_data_mining/naive_bayes/README.md) describes their separate
+experiments, fixed-variant tuning and selection/binning artifacts.
+
+The [SVM README](src/04_data_mining/svm/README.md) describes approximate RBF features, batched SGD, class-cost
+experiments, matched calibration and uniform/weighted fitting caps. These variants are selected independently.
+
+The [neural-network README](src/04_data_mining/neural_network/README.md) describes selectable scaling, Adam
+minibatches and plateau scheduling, multiple seeds, streamed fitting, weighted sampling and matched isotonic
+calibration. These options preserve a reference and still need evaluation on real chess data.
+
+### Shared numeric helpers
+
+`src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:
+
+| Helper | Result |
+| --- | --- |
+| `calibration_split(fit_df, frac=0.2)` | Fitting and calibration parts made of separate whole games; pass fitting rows only |
+| `downsample(fit_df, max_moves, seed=SEED)` | Selected rows and aligned `sample_weight`: every blunder, a random share of non-blunders |
+| `calibrate(fitted, fit_df, cal_df, sample_weight=None)` | A new `Fitted` with an isotonic mapping; optional aligned calibration weights; the underlying model is shared with the uncalibrated version |
+| `fit_calibrated(fit_fn, fit_df, valid_df, cols, frac=0.2, max_moves=None, **params)` | Uncalibrated and calibrated versions of the same fit, with an unsampled calibration part |
+
+Calibration never fits the underlying model again. Keep calibration games outside the model's fitting games and
+keep validation and test data outside both parts. Comparing the two returned models isolates the calibration
+effect, with the same fitting data and model settings. Both variants support batched predictions and `save_run`.
+
+A kept non-blunder has weight `n_non_blunders / n_kept_non_blunders`; a blunder has weight 1. These weights preserve
+the original class totals in the training objective, not every discarded situation or perfect calibration.
+`max_moves` caps actual rows and must leave room for all blunders plus at least one non-blunder. If sampling is used
+in `fit_calibrated`, the learner must accept `sample_weight` and apply it; unsupported learners fail explicitly.
+The helpers are available independently; each learner's experiment must opt in when its variants are implemented.
+
+`numeric_prep(cols, scale)` accepts a scaler object or the names `standard`, `quantile` and `minmax`. Min-max maps
+training values to `[-1, 1]`; new values may be outside that range. Fit every scaler on the model's fitting data only.
+
 ### Tuning, ablation, importance
 
     uv run python -m src.04_data_mining.tune --method xgboost --features context       # Optuna search, then the best settings refitted as xgboost/context_tuned (--device cuda for an NVIDIA GPU)
