@@ -135,6 +135,10 @@ experiments, fixed-variant tuning and selection/binning artifacts.
 The [SVM README](src/04_data_mining/svm/README.md) describes approximate RBF features, batched SGD, class-cost
 experiments, matched calibration and uniform/weighted fitting caps. These variants are selected independently.
 
+The [neural-network README](src/04_data_mining/neural_network/README.md) describes selectable scaling, Adam
+minibatches and plateau scheduling, multiple seeds, streamed fitting, weighted sampling and matched isotonic
+calibration. These options preserve a reference and still need evaluation on real chess data.
+
 ### Shared numeric helpers
 
 `src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:
@@ -143,7 +147,7 @@ experiments, matched calibration and uniform/weighted fitting caps. These varian
 | --- | --- |
 | `calibration_split(fit_df, frac=0.2)` | Fitting and calibration parts made of separate whole games; pass fitting rows only |
 | `downsample(fit_df, max_moves, seed=SEED)` | Selected rows and aligned `sample_weight`: every blunder, a random share of non-blunders |
-| `calibrate(fitted, fit_df, cal_df)` | A new `Fitted` with an isotonic mapping; its underlying model is shared with the uncalibrated version |
+| `calibrate(fitted, fit_df, cal_df, sample_weight=None)` | A new `Fitted` with an isotonic mapping; optional aligned calibration weights; the underlying model is shared with the uncalibrated version |
 | `fit_calibrated(fit_fn, fit_df, valid_df, cols, frac=0.2, max_moves=None, **params)` | Uncalibrated and calibrated versions of the same fit, with an unsampled calibration part |
 
 Calibration never fits the underlying model again. Keep calibration games outside the model's fitting games and

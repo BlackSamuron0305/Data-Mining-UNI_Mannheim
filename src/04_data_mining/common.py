@@ -205,7 +205,7 @@ def downsample(fit_df, max_moves=None, seed=SEED):
     return fit_df.iloc[kept].reset_index(drop=True), weights
 
 
-def calibrate(fitted, fit_df, cal_df):
+def calibrate(fitted, fit_df, cal_df, sample_weight=None):
     """An isotonic copy of a Fitted model; its underlying model is unchanged and calibration games are disjoint."""
     check_fitting_rows(fit_df)
     check_fitting_rows(cal_df)
@@ -217,10 +217,15 @@ def calibrate(fitted, fit_df, cal_df):
         raise ValueError("fitting and calibration games overlap")
     if cal_df[TARGET].nunique() != 2:
         raise ValueError("calibration needs both blunders and non-blunders")
+    weights = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
+    if weights is not None:
+        if (weights.shape != (len(cal_df),) or not np.isfinite(weights).all()
+                or np.any(weights < 0) or np.any(np.bincount(target(cal_df), weights=weights, minlength=2) <= 0)):
+            raise ValueError("calibration sample_weight must be finite, nonnegative, aligned and give both classes positive weight")
     p = fitted.predict(cal_df)
     if not np.isfinite(p).all() or np.any((p < 0) | (p > 1)):
         raise ValueError("the model must produce finite probabilities in [0, 1]")
-    mapping = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(p, target(cal_df))
+    mapping = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(p, target(cal_df), sample_weight=weights)
     info = {**fitted.info, "calibration": "isotonic", "calibration_rows": len(cal_df),
             "calibration_games": int(cal_df["game_id"].nunique())}
     return Fitted(fitted.model, fitted.columns, fitted.inputs, info, list(fitted.history), calibrator=mapping,
