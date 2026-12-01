@@ -34,6 +34,7 @@ METHODS="naive_bayes logistic_regression svm decision_tree random_forest gradien
 
 T_GB=${TRIALS_GB:-40}; T_FOREST=${TRIALS_FOREST:-30}; T_VAR=${TRIALS_VARIANT:-20}
 DOWN=5000000   # moves of a downsampled fit: every blunder and a weighted share of the rest
+FOREST_MOVES=5000000   # the forest's refit cap (src/settings.py): the calibrated forest sees the same games
 SMALL=""
 SIZES=""
 if [ -n "${CURVE_SIZES:-}" ]; then
@@ -136,7 +137,7 @@ refit "neural_network/${F}_tuned" "${F}_calibrated" '{"calibration": "isotonic"}
 refit "neural_network/${F}_tuned" "${F}_downsampled" "{\"downsample_moves\": $DOWN}"
 refit "neural_network/${F}_tuned" "${F}_seeds" '{"seeds": "42,43,44,45,46"}'
 refit "random_forest/${F}_wide" "${F}_wide_downsampled" "{\"downsample_moves\": $DOWN}"
-refit "random_forest/${F}_wide" "${F}_wide_calibrated" "{\"fit_moves\": $DOWN, \"calibration\": \"isotonic\"}"
+refit "random_forest/${F}_wide" "${F}_wide_calibrated" "{\"fit_moves\": $FOREST_MOVES, \"calibration\": \"isotonic\"}"
 variant logistic_regression "${F}_interactions" "$T_VAR" '{"variant": "interactions", "transform": "standard", "l1_ratio": 0.0}'
 variant logistic_regression "${F}_quantile" "$T_VAR" '{"variant": "linear", "transform": "quantile", "l1_ratio": 0.0}'
 variant naive_bayes "${F}_discrete" "$T_VAR" '{"variant": "discrete"}'
