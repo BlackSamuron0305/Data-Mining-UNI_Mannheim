@@ -2,10 +2,11 @@
 
 Usage:  uv run python -m src.04_data_mining.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
             [--objective log_loss] [--space paper|wide] [--fresh] [--tune-moves N] [--cv K]
-            [--params-from SELECTION] [--device cpu|cuda] [--max-games N] [--name NAME]
+            [--params-from SELECTION or RUN] [--fit-options JSON] [--device cpu|cuda] [--max-games N] [--name NAME]
 
 One fixed set of held-out games scores every trial; --cv K afterwards checks the best against the second-best
-settings on K folds. --params-from skips the search and refits the settings of the same run of another selection.
+settings on K folds. --params-from skips the search and refits the settings of the same run of another selection, or
+of a run of this one (random_forest/engine_wide) with --fit-options changing one setting: a variant of a kept run.
 
 --space paper is the paper's search. --space wide also searches the method's WIDE settings (gradient boosting and
 random forest) and searches them more thoroughly: TPE models the settings together (multivariate), the first trials
@@ -300,8 +301,9 @@ def main():
                     help="fitting moves per trial (whole games); 0 = all")
     ap.add_argument("--cv", type=int, default=TUNING.get("cv_check", 0),
                     help="folds of the check of the best settings (0 = none)")
-    ap.add_argument("--params-from", metavar="SELECTION", default=None,
-                    help="no trials: refit the settings of the same run of this selection (e.g. stratified)")
+    ap.add_argument("--params-from", metavar="SELECTION or RUN", default=None,
+                    help="no trials: refit the settings of the same run of this selection (e.g. stratified), or of "
+                         "this run (e.g. random_forest/engine_wide), with --fit-options changing one of them")
     ap.add_argument("--device", default=None, help="cpu or cuda for every fit, for methods that have one (xgboost)")
     ap.add_argument("--max-games", type=int, default=None)
     ap.add_argument("--fit-options", default="{}", help="JSON object of fixed fit parameters, e.g. a logistic variant")
@@ -325,7 +327,10 @@ def main():
 
     fit_df, valid = folds(load("train", args.features, args.max_games))
     if args.params_from:
-        run_folder = RUNS_ROOT / args.params_from / args.method / name
+        if "/" in args.params_from:
+            run_folder = RUNS_DIR / args.params_from
+        else:
+            run_folder = RUNS_ROOT / args.params_from / args.method / name
         best = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))["params"]
         best.pop("device", None)
         table = pd.DataFrame()

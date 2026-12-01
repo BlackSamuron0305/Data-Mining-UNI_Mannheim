@@ -7,6 +7,11 @@ Usage:  uv run python -m src.04_data_mining.random_forest.train [--features basi
 --extra draws every split's threshold at random (extremely randomised trees) instead of searching the best one.
 --grow adds GROW_STEP trees at a time, up to MAX_TREES, until the held-out log loss stops falling (n_estimators is
 then ignored); with tune.py --space wide the tuner may stop a weak forest on the way.
+
+Two variants of a kept run, refitted with its settings (tune.py --params-from random_forest/<run> --fit-options):
+fit_moves caps the forest at the same whole games as the run it refits, and calibration "isotonic" then fits the
+calibration on fitting games the forest did not see; downsample_moves keeps every blunder and a weighted share of the
+other moves instead of a random share of the games.
 """
 import argparse
 
@@ -16,7 +21,8 @@ from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
 
 from src.config import SEED, WORKERS
 from src.common.metrics import scores
-from ..common import FEATURE_SETS, Fitted, cap_moves, fit_and_save, target, tree_features
+from ..common import (FEATURE_SETS, Fitted, calibrate, calibration_split, cap_moves, downsample, fit_and_save, target,
+                      tree_features)
 
 METHOD = "random_forest"
 DEFAULTS = {"n_estimators": 200, "min_samples_leaf": 200, "max_features": "sqrt", "max_samples": 0.2,
@@ -42,7 +48,7 @@ WATCH_MOVES = 300_000    # held-out moves (whole games) that decide when a growi
 PRUNE_WARMUP = 100       # trees before the tuner may stop a forest
 
 
-def grown(m, x, y_fit, x_watch, y_watch, report=None):
+def grown(m, x, y_fit, x_watch, y_watch, report=None, weights=None):
     """Add trees GROW_STEP at a time until the held-out log loss stops falling; the trees' probabilities are summed
     as they come, so every step predicts with the new trees only."""
     m.set_params(warm_start=True, n_estimators=0)
@@ -52,7 +58,7 @@ def grown(m, x, y_fit, x_watch, y_watch, report=None):
     while m.n_estimators < MAX_TREES:
         start = m.n_estimators
         m.set_params(n_estimators=start + GROW_STEP)
-        m.fit(x, y_fit)
+        m.fit(x, y_fit, sample_weight=weights)
         for tree in m.estimators_[start:]:
             total += tree.predict_proba(x_watch)[:, 1]
         loss = scores(y_watch, total / m.n_estimators)["log_loss"]
@@ -66,22 +72,41 @@ def grown(m, x, y_fit, x_watch, y_watch, report=None):
     return history
 
 
+def calibration_games(fit_df, part, share):
+    """Calibration moves from the fitting games the forest does not see, about `share` of its own moves; a 20%
+    split of its games if it sees them all."""
+    unseen = fit_df[~fit_df["game_id"].isin(part["game_id"])]
+    if unseen.empty:
+        return calibration_split(part, share)
+    return part, cap_moves(unseen, int(share * len(part)), "ie500-forest-calibration")
+
+
 def fit(fit_df, valid_df, cols, n_estimators=200, min_samples_leaf=200, max_features="sqrt", max_samples=0.2,
-        criterion="gini", extra=False, grow=False, report=None):
+        criterion="gini", extra=False, grow=False, fit_moves=None, downsample_moves=None, calibration="none",
+        calibration_frac=0.2, report=None):
     forest = ExtraTreesClassifier if extra else RandomForestClassifier
     m = forest(n_estimators=n_estimators, min_samples_leaf=min_samples_leaf, criterion=criterion,
                max_features=parse_max_features(max_features), max_samples=max_samples, bootstrap=True,
                n_jobs=WORKERS, random_state=SEED)
-    x, y = tree_features(fit_df, cols), target(fit_df)
+    # the same salt as tune.py's refit, so fit_moves picks the same games as the run it refits
+    part = cap_moves(fit_df, fit_moves, "ie500-refit")
+    if calibration == "isotonic":
+        part, cal = calibration_games(fit_df, part, calibration_frac)
+    sample, weights = downsample(part, downsample_moves) if downsample_moves else (part, None)
+    x, y = tree_features(sample, cols), target(sample)
     history = []
     if grow:
         # only a growing forest reports to the tuner: a fixed one is one step, there is nothing to stop early
         watch = cap_moves(valid_df, WATCH_MOVES, "ie500-forest-watch")
         x_watch = tree_features(watch, cols).to_numpy(dtype=np.float32)
-        history = grown(m, x, y, x_watch, target(watch), report)
+        history = grown(m, x, y, x_watch, target(watch), report, weights)
     else:
-        m.fit(x, y)
-    return Fitted(m, cols, inputs="tree", info={"trees": len(m.estimators_)}, history=history)
+        m.fit(x, y, sample_weight=weights)
+    fitted = Fitted(m, cols, inputs="tree", info={"trees": len(m.estimators_), "fit_rows": len(sample)},
+                    history=history)
+    if calibration == "isotonic":
+        fitted = calibrate(fitted, part, cal)
+    return fitted
 
 
 def main():
