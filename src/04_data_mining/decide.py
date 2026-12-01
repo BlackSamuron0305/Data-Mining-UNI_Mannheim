@@ -35,8 +35,25 @@ CHANGES = [
     ("Gradient boosting: wider settings", "gradient_boosting/{F}_wide", "gradient_boosting/{F}_tuned"),
     ("Random forest: wider settings, growing", "random_forest/{F}_wide", "random_forest/{F}_tuned"),
     ("Ensemble, stacked", "ensemble/stack", BEST_SINGLE),
-    # Jonas's changes: one line each, e.g. ("Logistic regression: splines", "logistic_regression/{F}_splines",
-    # "logistic_regression/{F}_tuned")
+    ("Random forest: downsampled", "random_forest/{F}_wide_downsampled", "random_forest/{F}_wide"),
+    ("Random forest: isotonic calibration", "random_forest/{F}_wide_calibrated", "random_forest/{F}_wide"),
+    ("Logistic regression: products", "logistic_regression/{F}_interactions", "logistic_regression/{F}_linear"),
+    ("Logistic regression: quantile scaling", "logistic_regression/{F}_quantile", "logistic_regression/{F}_linear"),
+    ("Logistic regression: elastic net", "logistic_regression/{F}_elastic", "logistic_regression/{F}_linear"),
+    ("Logistic regression: splines", "logistic_regression/{F}_splines", "logistic_regression/{F}_linear"),
+    ("Logistic regression: splines and products", "logistic_regression/{F}_combined",
+     "logistic_regression/{F}_linear"),
+    ("Naive Bayes: isotonic calibration", "naive_bayes/{F}_calibrated", "naive_bayes/{F}_tuned"),
+    ("Naive Bayes: discretised", "naive_bayes/{F}_discrete", "naive_bayes/{F}_tuned"),
+    ("Naive Bayes: forward selection", "naive_bayes/{F}_selection", "naive_bayes/{F}_tuned"),
+    ("SVM: isotonic calibration", "svm/{F}_isotonic", "svm/{F}_tuned"),
+    ("SVM: downsampled", "svm/{F}_downsampled", "svm/{F}_tuned"),
+    ("SVM: scaling, class weights, averaging", "svm/{F}_linear_wide", "svm/{F}_tuned"),
+    ("SVM: RBF approximation", "svm/{F}_rbf", "svm/{F}_tuned"),
+    ("Network: isotonic calibration", "neural_network/{F}_calibrated", "neural_network/{F}_tuned"),
+    ("Network: downsampled", "neural_network/{F}_downsampled", "neural_network/{F}_tuned"),
+    ("Network: five seeds averaged", "neural_network/{F}_seeds", "neural_network/{F}_tuned"),
+    ("Network: learning-rate decay, wider search", "neural_network/{F}_plateau", "neural_network/{F}_tuned"),
 ]
 
 
