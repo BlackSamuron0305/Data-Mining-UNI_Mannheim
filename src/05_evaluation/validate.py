@@ -1,9 +1,13 @@
 """Validation - score every training run on the same moves.
 
-Usage:  uv run python -m src.05_evaluation.validate [--with SELECTION ...] [--best RUN] [--bootstrap N]
+Usage:  uv run python -m src.05_evaluation.validate [--with SELECTION ...] [--best RUN] [--reference RUN]
+            [--bootstrap N]
 
 Scores every run in data/04_data_mining/<selection>/ on its own moves and on the moves that every run predicted, against the baseline
 bucket_rate/month, and writes the tables, intervals, figures and error analysis to data/05_evaluation/<selection>/.
+The intervals come with paired differences: every run minus the reference run (default: the best run) on the same
+resampled games, for the held-out training games (choose on these) and the test games (report these), in
+differences.csv.
 """
 from __future__ import annotations
 
@@ -223,19 +227,38 @@ def interval_table(iv: pd.DataFrame, order: list[str]) -> list[str]:
     return lines
 
 
+def difference_table(diff: pd.DataFrame, order: list[str]) -> list[str]:
+    """Paired differences against the reference: run - reference with its 95% interval and the share better."""
+    lines = ["| run | log loss difference | better in | PR-AUC difference | better in |", "|:--|--:|--:|--:|--:|"]
+    w = diff.set_index(["run", "score"])
+    for run in order:
+        if (run, "log_loss") not in w.index:
+            continue
+        values = []
+        for score in bootstrap.SCORES:
+            r = w.loc[(run, score)]
+            values.append(f"{r['difference']:+.4f} ({r['lo']:+.4f} to {r['hi']:+.4f})")
+            values.append(f"{r['share_better']:.0%}")
+        lines.append(f"| {run} | " + " | ".join(values) + " |")
+    return lines
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--with", dest="others", action="append", default=[], metavar="SELECTION",
                     help="also score the runs of another selection, e.g. stratified_balanced (test part only)")
     ap.add_argument("--best", metavar="RUN", help="the run of the error analysis, e.g. gradient_boosting/context "
                     "(default: the lowest valid log loss)")
+    ap.add_argument("--reference", metavar="RUN", help="the run every other run is compared with in pairs, e.g. "
+                    "xgboost/engine_tuned (default: the best run)")
     ap.add_argument("--bootstrap", type=int, metavar="N", help=f"resamples of the test games for the intervals "
                     f"(default {EV['bootstrap']}; 0 = none)")
     args = ap.parse_args()
-    run(args.others, args.best, args.bootstrap)
+    run(args.others, args.best, args.bootstrap, args.reference)
 
 
-def run(others: list[str] | None = None, best: str | None = None, n_boot: int | None = None) -> None:
+def run(others: list[str] | None = None, best: str | None = None, n_boot: int | None = None,
+        reference: str | None = None) -> None:
     others = others or []
     if n_boot is None:
         n_boot = EV["bootstrap"]
@@ -245,6 +268,8 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     runs.update(other_runs(others))
     if best is not None and best not in runs:
         raise ValueError(f"--best {best!r} is not a run; runs: {', '.join(runs)}")
+    if reference is not None and reference not in runs:
+        raise ValueError(f"--reference {reference!r} is not a run; runs: {', '.join(runs)}")
 
     if others:
         # the other folders have other training games: only the test part can be compared
@@ -259,12 +284,14 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     base = baseline_of(runs)
     cut, own_valid_loss = cutoffs(runs)
     results, by_speed, cal = [], [], []
+    commons = {}
     for part in parts:
-        r, s, c, common = score_part(runs, part, base, cut)
+        r, s, c, commons[part] = score_part(runs, part, base, cut)
         results += r
         by_speed += s
         cal += c
-    # from here on, common holds the common test moves (test is the last part)
+    # from here on, common holds the common test moves
+    common = commons["test"]
     y = common[TARGET].to_numpy()
 
     res = pd.DataFrame(results)
@@ -282,13 +309,29 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     if best is None:
         best = valid_loss.idxmin()
 
+    if reference is None:
+        reference = best
     iv = None
+    diff = None
     if n_boot > 0:
-        preds = {}
-        for r in runs:
-            preds[r] = common[r].to_numpy()
-        iv = bootstrap.intervals(y, common["game_id"].to_numpy(), preds, base, n_boot, BOOTSTRAP_BINS)
-        iv.to_csv(out_dir / "intervals.csv", index=False)
+        # paired differences on both parts: choose between runs on valid, report test
+        diffs = []
+        for part, moves in commons.items():
+            preds = {}
+            for r in runs:
+                preds[r] = moves[r].to_numpy()
+            est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot,
+                                                BOOTSTRAP_BINS)
+            if part == "test":
+                iv = bootstrap.interval_rows(est, resampled, base)
+                iv.to_csv(out_dir / "intervals.csv", index=False)
+            diffs.append(bootstrap.differences(est, resampled, reference).assign(part=part))
+            del resampled
+        diff = pd.concat(diffs, ignore_index=True)
+        diff.to_csv(out_dir / "differences.csv", index=False)
+        (out_dir / "figures").mkdir(parents=True, exist_ok=True)
+        figures.differences(diff, reference, out_dir / "figures")
+    del commons
     sub = None
     if "phase" in common:
         sub = subgroup_scores(common, drawn, base)
@@ -332,6 +375,7 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     if others and figures.stratified_vs_balanced(res, iv, out_dir / "figures", other_label=others[0]):
         figs.append("stratified_vs_balanced")
     for tree_cand in (
+        RUNS_DIR / "decision_tree" / "engine_rules" / "model.joblib",
         RUNS_DIR / "decision_tree" / "engine_depth4" / "model.joblib",
         RUNS_DIR / "decision_tree" / "engine" / "model.joblib",
         RUNS_DIR / "decision_tree" / "context" / "model.joblib",
@@ -360,6 +404,16 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
         order = test_common.sort_values("log_loss")["run"].tolist()
         lines += [f"## 95% intervals (test, {n_boot:,} resamples of whole games)", ""]
         lines += interval_table(iv, order) + [""]
+        for part in parts:
+            d = diff[diff["part"] == part]
+            if not len(d):
+                continue
+            use = "choose on these" if part == "valid" else "report these"
+            lines += [f"## Paired differences against {reference} ({part}, {n_boot:,} resamples; {use})", "",
+                      "Run minus reference: a negative log-loss and a positive PR-AUC difference favour the run. An "
+                      "interval that leaves out 0 is a difference larger than the chance of which games were "
+                      "drawn; \"better in\" is the share of resamples in which the run is better.", ""]
+            lines += difference_table(d, order) + [""]
 
     t = res[(res["run"] == best) & (res["part"] == "test") & (res["moves_on"] == "own")].iloc[0]
     how = "Chosen with --best" if by_flag else "Lowest valid log loss"

@@ -1,6 +1,7 @@
 """95% intervals of log loss, log-loss gain and PR-AUC, from resampling whole games (used by validate.py).
 
-Every run sees the same resamples, so the intervals of two runs can be compared.
+Every run sees the same resamples, so two runs can also be compared in pairs: the difference of their scores on
+each resample gives a much narrower interval than two overlapping intervals of the runs on their own.
 """
 from __future__ import annotations
 
@@ -47,19 +48,25 @@ def per_game(codes: np.ndarray, values: np.ndarray, n_games: int) -> np.ndarray:
     return np.bincount(codes, weights=values, minlength=n_games)
 
 
-def intervals(y: np.ndarray, games: np.ndarray, preds: dict[str, np.ndarray], base: str | None, n: int,
-              bins: int) -> pd.DataFrame:
-    """One row per run and score: the estimate on all moves and its 95% interval."""
+SCORES = ("log_loss", "pr_auc")
+LOWER_IS_BETTER = {"log_loss"}
+
+
+def resample(y: np.ndarray, games: np.ndarray, preds: dict[str, np.ndarray], n: int,
+             bins: int) -> tuple[dict, dict]:
+    """Log loss and PR-AUC of every run on all moves and on each of n resamples of whole games.
+
+    Returns (estimates, resampled): estimates[run][score] on all moves, resampled[run][score] one value per
+    resample. Every run gets the same resamples, in the same order.
+    """
     codes, uniq = pd.factorize(games)
     g = len(uniq)
     y = np.asarray(y, dtype=float)
     moves_g = per_game(codes, np.ones(len(y)), g)
-    loss_g = {}
-    for r, p in preds.items():
-        loss_g[r] = per_game(codes, move_loss(y, p), g)
 
-    rows = []
+    estimates, resampled = {}, {}
     for run, p in preds.items():
+        loss_g = per_game(codes, move_loss(y, p), g)
         s = steps(f32(p), bins)
         k = int(s.max()) + 1
         pos_m = sparse.csr_matrix((y, (s, codes)), shape=(k, g))
@@ -68,22 +75,53 @@ def intervals(y: np.ndarray, games: np.ndarray, preds: dict[str, np.ndarray], ba
         # shift the binned PR-AUC so that it matches the exact one on all moves
         shift = exact - binned_ap(np.asarray(pos_m.sum(axis=1)), np.asarray(all_m.sum(axis=1)))[0]
 
-        got = {"log_loss": [], "pr_auc": [], "log_loss_gain": []}
+        got = {"log_loss": [], "pr_auc": []}
         for w in draws(g, n):
-            nm = w @ moves_g
-            got["log_loss"].append(w @ loss_g[run] / nm)
-            if base is not None:
-                got["log_loss_gain"].append(w @ (loss_g[base] - loss_g[run]) / nm)
+            got["log_loss"].append(w @ loss_g / (w @ moves_g))
             wt = np.ascontiguousarray(w.T)
             got["pr_auc"].append(binned_ap(pos_m @ wt, all_m @ wt) + shift)
+        estimates[run] = {"log_loss": loss_g.sum() / len(y), "pr_auc": exact}
+        resampled[run] = {score: np.concatenate(vals) for score, vals in got.items()}
+    return estimates, resampled
 
-        est = {"log_loss": loss_g[run].sum() / len(y), "pr_auc": exact}
+
+def interval_rows(estimates: dict, resampled: dict, base: str | None) -> pd.DataFrame:
+    """One row per run and score: the estimate on all moves and its 95% interval; log_loss_gain against base."""
+    rows = []
+    for run in estimates:
+        est = dict(estimates[run])
+        got = dict(resampled[run])
         if base is not None:
-            est["log_loss_gain"] = (loss_g[base].sum() - loss_g[run].sum()) / len(y)
-        else:
-            est["log_loss_gain"] = np.nan
+            est["log_loss_gain"] = estimates[base]["log_loss"] - estimates[run]["log_loss"]
+            got["log_loss_gain"] = resampled[base]["log_loss"] - resampled[run]["log_loss"]
         for score, vals in got.items():
-            if vals:
-                lo, hi = np.nanpercentile(np.concatenate(vals), [2.5, 97.5])
-                rows.append({"run": run, "score": score, "estimate": est[score], "lo": lo, "hi": hi})
+            lo, hi = np.nanpercentile(vals, [2.5, 97.5])
+            rows.append({"run": run, "score": score, "estimate": est[score], "lo": lo, "hi": hi})
+    return pd.DataFrame(rows)
+
+
+def intervals(y: np.ndarray, games: np.ndarray, preds: dict[str, np.ndarray], base: str | None, n: int,
+              bins: int) -> pd.DataFrame:
+    """One row per run and score: the estimate on all moves and its 95% interval."""
+    return interval_rows(*resample(y, games, preds, n, bins), base)
+
+
+def differences(estimates: dict, resampled: dict, reference: str) -> pd.DataFrame:
+    """Every other run minus the reference, on all moves and paired on the same resamples.
+
+    One row per run and score: the difference (run - reference), its 95% interval and the share of resamples in
+    which the run is better (lower log loss, higher PR-AUC). An interval that leaves out 0 is a difference larger
+    than the chance of which games were drawn.
+    """
+    rows = []
+    for run in estimates:
+        if run == reference:
+            continue
+        for score in SCORES:
+            d = resampled[run][score] - resampled[reference][score]
+            lo, hi = np.nanpercentile(d, [2.5, 97.5])
+            better = d < 0 if score in LOWER_IS_BETTER else d > 0
+            rows.append({"run": run, "reference": reference, "score": score,
+                         "difference": estimates[run][score] - estimates[reference][score], "lo": lo, "hi": hi,
+                         "share_better": float(better[~np.isnan(d)].mean())})
     return pd.DataFrame(rows)

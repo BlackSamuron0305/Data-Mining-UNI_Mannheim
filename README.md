@@ -17,7 +17,7 @@ IE500 Data Mining, University of Mannheim. Team 5: Predicting Blunders in Online
     - `engine/`: `stockfish.py`, Stockfish on the position before every move
     - `reduction/`: `inspection.py`, `reduce.py` and `report.ipynb`, which columns we keep
   - `src/03_transformation/`: `transform.py` writes the tables the models read (fixed categories, 0/1, the held-out games); `encoding.py` holds what each model learns from the training games: gaps filled, numbers scaled, categories as 0/1 columns or as numbers for the trees (its `README.md`)
-  - `src/04_data_mining/<method>/`: one folder per training method; `src/04_data_mining/common.py` holds what they share
+  - `src/04_data_mining/<method>/`: one folder per training method; `src/04_data_mining/baselines/`: the bucket rate (`bucket_rate.py`, the yardstick of the evaluation) and the simpler rules (`rules.py`); `src/04_data_mining/common.py` holds what they share
   - `src/05_evaluation/`: scores every training run on the same moves
   - `src/common/`: code used by several steps
     - `pgn.py`: reads a Lichess game (moves, clocks, evaluations, blunder marks); steps 1 and 2
@@ -105,16 +105,16 @@ The leakage check cuts sample games at a random move, scrambles everything Liche
 
 ## Training
 
-Every method has its own folder in `src/04_data_mining/`, every run writes `data/04_data_mining/<selection>/<method>/<name>/` (predictions of the held-out training games and of the test games, settings, model). Training reads the tables of step 3 (downloaded if `config.yaml` says so, see above). Feature sets: `basic` (speed, Elo, clock), `context` (every column of `data/03_transformation/<selection>/` but the Stockfish columns `sf_*`), `engine` (every column). The columns come from the tables, so a column removed in `reduce.py` is gone from training too. `bash run_models.sh` runs every training and validation of the paper.
+Every method has its own folder in `src/04_data_mining/`; the baselines, which learn nothing and are the yardstick of every method, are together in `src/04_data_mining/baselines/` (`bucket_rate.py` writes runs `bucket_rate/<source>`, `rules.py` writes runs `baseline/<rule>`). Every run writes `data/04_data_mining/<selection>/<method>/<name>/` (predictions of the held-out training games and of the test games, settings, model). Training reads the tables of step 3 (downloaded if `config.yaml` says so, see above). Feature sets: `basic` (speed, Elo, clock), `context` (every column of `data/03_transformation/<selection>/` but the Stockfish columns `sf_*`), `engine` (every column). The columns come from the tables, so a column removed in `reduce.py` is gone from training too. `bash run_models.sh` runs every training and validation of the paper.
 
-    uv run python -m src.04_data_mining.bucket_rate.train --source month          # baseline: the blunder probability of the move's bucket in the month
-    uv run python -m src.04_data_mining.bucket_rate.train --source train          # the same from the training games only
-    uv run python -m src.04_data_mining.baseline.train                            # simpler baselines: overall rate, per speed, speed x Elo, win-probability band, after an opponent's mistake
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source month      # baseline: the blunder probability of the move's bucket in the month
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source train      # the same from the training games only
+    uv run python -m src.04_data_mining.baselines.rules                           # simpler baselines: overall rate, per speed, speed x Elo, win-probability band, after an opponent's mistake
     uv run python -m src.04_data_mining.naive_bayes.train --features context      # lower reference among the learners
     uv run python -m src.04_data_mining.logistic_regression.train --features context
     uv run python -m src.04_data_mining.svm.train --features context              # linear SVM, probabilities by Platt scaling
-    uv run python -m src.04_data_mining.decision_tree.train --features context    # symbolic: tunes the depth, writes rules.txt
-    uv run python -m src.04_data_mining.random_forest.train --features context
+    uv run python -m src.04_data_mining.decision_tree.train --features context    # symbolic: tunes the depth, writes rules.txt and rules_best_first.txt (as many leaves, best-first) with their scores in readable.csv
+    uv run python -m src.04_data_mining.random_forest.train --features context    # --grow: add trees until the held-out loss stops falling; --extra: extremely randomised trees
     uv run python -m src.04_data_mining.gradient_boosting.train --features context
     uv run python -m src.04_data_mining.gradient_boosting.train --features engine
     uv run python -m src.04_data_mining.xgboost.train --features context          # --device cuda for an NVIDIA GPU
@@ -124,21 +124,68 @@ Hyperparameters are command-line options (`--help` of each method); give every s
 
 `--max-games N` trains on a random subset of the training games for a quick run. A new method goes into a new folder `src/04_data_mining/<method>/train.py` with a `fit` function (and `DEFAULTS`, `SPACE`, `GRID` for the tuning) and saves its run with `save_run` of `src/04_data_mining/common.py`. A new text column needs its values in `CATEGORIES` of `src/03_transformation/encoding.py`.
 
+Logistic regression also has separate spline, interaction and elastic-net variants, plus batched SGD training.
+The [logistic regression README](src/04_data_mining/logistic_regression/README.md) explains their comparisons,
+fixed-variant tuning and named coefficient exports.
+
+Naive Bayes also supports discretised inputs, validation-guided forward selection and calibration with separate
+fitting games. The [Naive Bayes README](src/04_data_mining/naive_bayes/README.md) describes their separate
+experiments, fixed-variant tuning and selection/binning artifacts.
+
+The [SVM README](src/04_data_mining/svm/README.md) describes approximate RBF features, batched SGD, class-cost
+experiments, matched calibration and uniform/weighted fitting caps. These variants are selected independently.
+
+The [neural-network README](src/04_data_mining/neural_network/README.md) describes selectable scaling, Adam
+minibatches and plateau scheduling, multiple seeds, streamed fitting, weighted sampling and matched isotonic
+calibration. These options preserve a reference and still need evaluation on real chess data.
+
+### Shared numeric helpers
+
+`src/04_data_mining/common.py` provides the calibration and sampling helpers for numeric-model experiments:
+
+| Helper | Result |
+| --- | --- |
+| `calibration_split(fit_df, frac=0.2)` | Fitting and calibration parts made of separate whole games; pass fitting rows only |
+| `downsample(fit_df, max_moves, seed=SEED)` | Selected rows and aligned `sample_weight`: every blunder, a random share of non-blunders |
+| `calibrate(fitted, fit_df, cal_df, sample_weight=None)` | A new `Fitted` with an isotonic mapping; optional aligned calibration weights; the underlying model is shared with the uncalibrated version |
+| `fit_calibrated(fit_fn, fit_df, valid_df, cols, frac=0.2, max_moves=None, **params)` | Uncalibrated and calibrated versions of the same fit, with an unsampled calibration part |
+
+Calibration never fits the underlying model again. Keep calibration games outside the model's fitting games and
+keep validation and test data outside both parts. Comparing the two returned models isolates the calibration
+effect, with the same fitting data and model settings. Both variants support batched predictions and `save_run`.
+
+A kept non-blunder has weight `n_non_blunders / n_kept_non_blunders`; a blunder has weight 1. These weights preserve
+the original class totals in the training objective, not every discarded situation or perfect calibration.
+`max_moves` caps actual rows and must leave room for all blunders plus at least one non-blunder. If sampling is used
+in `fit_calibrated`, the learner must accept `sample_weight` and apply it; unsupported learners fail explicitly.
+The helpers are available independently; each learner's experiment must opt in when its variants are implemented.
+
+`numeric_prep(cols, scale)` accepts a scaler object or the names `standard`, `quantile` and `minmax`. Min-max maps
+training values to `[-1, 1]`; new values may be outside that range. Fit every scaler on the model's fitting data only.
+
 ### Tuning, ablation, importance
 
-    uv run python -m src.04_data_mining.tune --method xgboost --features context       # Optuna search, then the best settings refitted as xgboost/context_tuned
+    uv run python -m src.04_data_mining.tune --method xgboost --features context       # Optuna search, then the best settings refitted as xgboost/context_tuned (--device cuda for an NVIDIA GPU)
     uv run python -m src.04_data_mining.tune --method gradient_boosting --sampler grid  # every combination of the paper's Table 4.2 instead
+    uv run python -m src.04_data_mining.tune --method random_forest --features engine --space wide --trials 30 --name engine_wide   # also the method's WIDE settings (gradient boosting, random forest)
+    uv run python -m src.04_data_mining.tuning_plots --run random_forest/engine_wide   # figures of a search: history, importance of each setting, score against each setting
     uv run python -m src.04_data_mining.ablation --method xgboost --features context   # every feature group left out, and alone: runs ablation/<method>_<features>_<variant>
+    uv run python -m src.04_data_mining.learning_curves --method xgboost --features engine   # scores at 0.25M to all fitting moves: does more data help? (--plot: all curves in one figure)
+    uv run python -m src.04_data_mining.ensemble                                       # the best runs of XGBoost, gradient boosting, network and forest stacked into ensemble/stack
+    uv run python -m src.04_data_mining.decide                                         # every change that held against its reference on the held-out games (decisions.md), and methods_ranges.tex for the paper
     uv run python -m src.04_data_mining.importance                                     # permutation importance by feature group of the best run (after the validation)
 
-The tuner fits every trial on a random subset of the fitting games (`tuning.tune_moves`, about 1 million moves) and scores it on the held-out games (`tuning.objective`, log loss; `--objective pr_auc` also works); every trial goes into `tuning.csv`. The best settings are then fitted on all fitting moves, except random forest, neural network and SVM, which get a random subset (`tuning.refit_max_moves` in `src/settings.py`). The ablation takes the settings of the tuned run if there is one. Methods: `naive_bayes`, `logistic_regression`, `decision_tree`, `random_forest`, `gradient_boosting`, `xgboost`, `neural_network`, `svm`.
+The tuner fits every trial on a random subset of the fitting games (`tuning.tune_moves`, about 1 million moves) and scores it on the held-out games (`tuning.objective`, log loss; `--objective pr_auc` also works); every trial goes into `tuning.csv`, and the search itself into `optuna.db` next to it, so a stopped search continues where it was (`--fresh` starts again). `--space wide` also searches the method's `WIDE` settings, and searches more thoroughly: the sampler models the settings together, starts from the defaults and the method's `<features>_tuned` settings, and stops a growing forest that falls behind the median of the earlier ones. The best settings are then fitted on all fitting moves, except random forest, neural network and SVM, which get a random subset (`tuning.refit_max_moves` in `src/settings.py`). The ablation takes the settings of the tuned run if there is one. Methods: `naive_bayes`, `logistic_regression`, `decision_tree`, `random_forest`, `gradient_boosting`, `xgboost`, `neural_network`, `svm`.
+
+`bash run_improvements.sh` runs the study's comparison after `run_models.sh` (the paper's search for every method, the wider searches of gradient boosting and random forest, learning curves, the stacked ensemble, validation and `decide.py`). The changes that were tested and did not help are recorded in the Model Change Log, not in the code.
 
 ## Validation
 
     uv run python -m src.05_evaluation.validate                             # scores every run in data/04_data_mining/<selection>/ on the same moves, into data/05_evaluation/<selection>/
     uv run python -m src.05_evaluation.validate --best gradient_boosting/context --bootstrap 200   # another run for the error analysis, fewer resamples
+    uv run python -m src.05_evaluation.validate --reference xgboost/engine_tuned   # every other run compared in pairs with this one (default: the best run)
 
-Choose between runs on the held-out training games (valid), report the test games. Runs are compared on the moves that all of them predicted, against the baseline `bucket_rate/month`. Besides the probability scores (log loss, Brier, ROC-AUC, PR-AUC, calibration) every run gets a cut-off for flagging a move, chosen on its own held-out games and only then used on the test games, with precision, recall, F1, MCC and balanced accuracy there, and the blunders among the 5% riskiest moves. The test scores come with 95% intervals that resample whole games. `figures/` draws the baseline and the best run of every method (ROC, precision-recall, calibration, gains and lift, scores by speed, Elo, move number, time left and position); `errors/` shows where the best run misses blunders and raises false alarms. Settings: `evaluation` in `src/settings.py`; start with `summary.md`.
+Choose between runs on the held-out training games (valid), report the test games. Runs are compared on the moves that all of them predicted, against the baseline `bucket_rate/month`. Besides the probability scores (log loss, Brier, ROC-AUC, PR-AUC, calibration) every run gets a cut-off for flagging a move, chosen on its own held-out games and only then used on the test games, with precision, recall, F1, MCC and balanced accuracy there, and the blunders among the 5% riskiest moves. The test scores come with 95% intervals that resample whole games. Every run sees the same resamples, so `differences.csv` also compares every run with a reference run in pairs (run minus reference, with its 95% interval and the share of resamples in which the run is better), on the held-out training games and on the test games. A paired interval is much narrower than two intervals side by side: decide whether a change helped by the held-out games, and report the test games. `figures/paired_differences` draws these intervals for every learner (the baselines are left out: too far behind to share a scale). `figures/` draws the baseline and the best run of every method (ROC, precision-recall, calibration, gains and lift, scores by speed, Elo, move number, time left and position); `errors/` shows where the best run misses blunders and raises false alarms. Settings: `evaluation` in `src/settings.py`; start with `summary.md`.
 
 ## Balancing experiment
 
@@ -153,7 +200,7 @@ In Git Bash (in PowerShell set `$env:IE500_SELECTION = "stratified_balanced"` on
     uv run python -m src.02_preprocessing.moves.preprocess
     uv run python -m src.02_preprocessing.reduction.reduce   # the same columns as the stratified run
     uv run python -m src.03_transformation.transform
-    uv run python -m src.04_data_mining.bucket_rate.train --source month
+    uv run python -m src.04_data_mining.baselines.bucket_rate --source month
     uv run python -m src.04_data_mining.tune --method gradient_boosting --features context --params-from stratified --cv 0   # and every other run of the stratified run, same settings
     unset IE500_SELECTION
 

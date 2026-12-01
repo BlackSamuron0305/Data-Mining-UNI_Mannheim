@@ -1,11 +1,12 @@
 """Our prepared data on the team's server: list, download and upload what the steps wrote below data/.
 
 Usage:  uv run python -m src.common.server list
-        uv run python -m src.common.server download [01_selection|02_preprocessing|03_transformation|<folder> ...]
-        uv run python -m src.common.server upload 01_selection|02_preprocessing|03_transformation|<folder> ...
+        uv run python -m src.common.server download [<step>|<folder> ...]
+        uv run python -m src.common.server upload <step>|<folder> ...
+        uv run python pull_data.py      everything on the server at once
 
-The server holds a copy of data/ (Data-Mining-Project/<month>/ in our bucket), without the work/ folders and the
-logs. A name may be a step or a folder inside it, e.g. 02_preprocessing/stockfish. `download` without a name takes
+The server holds a copy of data/ (Data-Mining-Project/<month>/ in our bucket), steps 01_selection to 05_evaluation,
+without the work/ folders and the logs. A name may be a step or a folder inside it, e.g. 02_preprocessing/stockfish. `download` without a name takes
 the steps of data: in config.yaml. `upload` needs a key that may write.
 """
 import argparse
@@ -28,6 +29,8 @@ MONTH_FOLDERS = {"2026-09": "September 2026", "2026-08": "August 2026"}
 # small pieces, two at a time: the server's proxy cuts off any request that takes longer than about 60 seconds
 UPLOAD = TransferConfig(multipart_threshold=16 << 20, multipart_chunksize=16 << 20, max_concurrency=2)
 DOWNLOAD = TransferConfig(multipart_threshold=64 << 20, multipart_chunksize=64 << 20, max_concurrency=16)
+# the step folders of data/ that the server holds: steps 1 to 3, the trained models and the evaluation
+SHARED = STEPS + ["04_data_mining", "05_evaluation"]
 
 
 def client(**options):
@@ -74,7 +77,7 @@ def rel(path: Path) -> str:
 def is_shared(name: str) -> bool:
     """A file below data/ that belongs on the server: in a step's folder, not in work/ or logs/, not half written."""
     parts = name.split("/")
-    return (parts[0] in STEPS and "work" not in parts and "logs" not in parts
+    return (parts[0] in SHARED and "work" not in parts and "logs" not in parts
             and not name.endswith((".part", ".log")))
 
 
@@ -84,8 +87,8 @@ def under(name: str, prefix: str) -> bool:
 
 def check_names(names: list[str]) -> None:
     for n in names:
-        if n.split("/")[0] not in STEPS:
-            sys.exit(f"unknown name {n!r}: a step ({', '.join(STEPS)}) or a folder inside it")
+        if n.split("/")[0] not in SHARED:
+            sys.exit(f"unknown name {n!r}: a step ({', '.join(SHARED)}) or a folder inside it")
 
 
 def local_files(prefix: str) -> dict[str, Path]:
@@ -180,7 +183,7 @@ def ensure(path: Path, step: str) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=["download", "upload", "list"])
-    ap.add_argument("names", nargs="*", default=[], help=", ".join(STEPS) + " or a folder inside one")
+    ap.add_argument("names", nargs="*", default=[], help=", ".join(SHARED) + " or a folder inside one")
     args = ap.parse_args()
     check_names(args.names)
     if args.action == "list":
@@ -197,7 +200,7 @@ def main() -> None:
         print(f"{bucket}/{folder()}/, updated {man.get('updated', '-')}")
     elif args.action == "upload":
         if not args.names:
-            ap.error(f"name what to upload: {', '.join(STEPS)} or a folder inside one")
+            ap.error(f"name what to upload: {', '.join(SHARED)} or a folder inside one")
         upload(args.names)
     else:
         names = args.names or DOWNLOADED
