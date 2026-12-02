@@ -1,13 +1,12 @@
 #!/bin/bash
 # The runs of the Model Improvement Study, after run_models.sh's paper runs: the paper's search for every method
-# (<method>/<features>_tuned), the two changes that held (the wider search of gradient boosting and random forest,
-# <method>/<features>_wide), the variants of Jonas's numeric models and of the forest, the readable trees, the learning
-# curves, the stacked ensemble, the validation against xgboost/<features>_tuned with its figures, and the test of every
-# change (decide.py). The changes that failed are recorded in the change log. A step whose result is already there is
-# skipped, so a stopped batch continues where it was. Logs: data/04_data_mining/<selection>/logs/<step>.log
+# (<method>/<features>_tuned), then every change that held: the wider searches of gradient boosting and random forest,
+# the variants of logistic regression, SVM, network and forest, the readable tree, the learning curves, the stacked
+# ensemble, the validation against xgboost/<features>_tuned with its figures, and the test of every change
+# (decide.py). The changes that were dropped are in src/07_abandoned/dropped_approaches/. A step whose result is
+# already there is skipped, so a stopped batch continues where it was. Logs: data/04_data_mining/<selection>/logs/
 #
-# The ensemble and the validation take every run in the folder: move the runs of dropped changes out of it first
-# (server_run_guide.md).
+#   FEATURES=context bash run_improvements.sh             # without the Stockfish columns
 #
 #   bash run_improvements.sh
 #   DEVICE=cuda bash run_improvements.sh                  # XGBoost on an NVIDIA GPU
@@ -34,7 +33,6 @@ METHODS="naive_bayes logistic_regression svm decision_tree random_forest gradien
 
 T_GB=${TRIALS_GB:-40}; T_FOREST=${TRIALS_FOREST:-30}; T_VAR=${TRIALS_VARIANT:-20}
 DOWN=5000000   # moves of a downsampled fit: every blunder and a weighted share of the rest
-FOREST_MOVES=5000000   # the forest's refit cap (src/settings.py): the calibrated forest sees the same games
 SMALL=""
 SIZES=""
 if [ -n "${CURVE_SIZES:-}" ]; then
@@ -105,47 +103,29 @@ step tree_rules "decision_tree/${F}_rules/run.json" \
 tune gradient_boosting "${F}_wide" "$T_GB" --space wide
 tune random_forest "${F}_wide" "$T_FOREST" --space wide
 
-# 3. Jonas's variants and the forest's: a refit of a kept run with one setting changed (no search), or a search with
-# the variant fixed. Cheap ones first. A variant that fails is logged and skipped, so the rest of the batch still runs.
+# 3. the variants of logistic regression, SVM, network and forest: a refit of a kept run with one setting changed (no
+# search), or a search with the variant fixed. Cheap ones first. A variant that fails is logged and skipped.
 optional() {
   ( step "$@" ) || echo "$(date '+%F %T') continuing without $1"
 }
 variant() {
-  # variant <method> <name> <trials> <fixed settings as JSON> [more options]
-  local method=$1
-  local name=$2
-  local trials=$3
-  local fixed=$4
-  shift 4
-  optional "tune_${method}_$name" "$method/$name/run.json" \
-    $PY -m src.04_data_mining.tune --method "$method" --features "$F" --cv 0 --name "$name" --trials "$trials" \
-    --space wide --fit-options "$fixed" $SMALL "$@"
+  # variant <method> <name> <trials> <fixed settings as JSON>
+  optional "tune_${1}_$2" "$1/$2/run.json"     $PY -m src.04_data_mining.tune --method "$1" --features "$F" --cv 0 --name "$2" --trials "$3" --space wide     --fit-options "$4" $SMALL
 }
 refit() {
   # refit <run to copy the settings of> <name> <changed settings as JSON>
   local method=${1%%/*}
-  optional "refit_${method}_$2" "$method/$2/run.json" \
-    $PY -m src.04_data_mining.tune --method "$method" --features "$F" --name "$2" --params-from "$1" \
-    --fit-options "$3" $SMALL
+  optional "refit_${method}_$2" "$method/$2/run.json"     $PY -m src.04_data_mining.tune --method "$method" --features "$F" --name "$2" --params-from "$1"     --fit-options "$3" $SMALL
 }
-# the logistic regression reference refitted with Jonas's code (it rounds to float32: same scores to 1e-5)
-refit "logistic_regression/${F}_tuned" "${F}_linear" '{}'
-refit "naive_bayes/${F}_tuned" "${F}_calibrated" '{"calibration": "isotonic"}'
-refit "svm/${F}_tuned" "${F}_isotonic" '{"calibration": "isotonic"}'
 refit "svm/${F}_tuned" "${F}_downsampled" "{\"downsample_moves\": $DOWN}"
 refit "neural_network/${F}_tuned" "${F}_calibrated" '{"calibration": "isotonic"}'
 refit "neural_network/${F}_tuned" "${F}_downsampled" "{\"downsample_moves\": $DOWN}"
 refit "neural_network/${F}_tuned" "${F}_seeds" '{"seeds": "42,43,44,45,46"}'
 refit "random_forest/${F}_wide" "${F}_wide_downsampled" "{\"downsample_moves\": $DOWN}"
-refit "random_forest/${F}_wide" "${F}_wide_calibrated" "{\"fit_moves\": $FOREST_MOVES, \"calibration\": \"isotonic\"}"
-variant logistic_regression "${F}_interactions" "$T_VAR" '{"variant": "interactions", "transform": "standard", "l1_ratio": 0.0}'
-variant logistic_regression "${F}_quantile" "$T_VAR" '{"variant": "linear", "transform": "quantile", "l1_ratio": 0.0}'
-variant naive_bayes "${F}_discrete" "$T_VAR" '{"variant": "discrete"}'
-variant naive_bayes "${F}_selection" "$T_VAR" '{"variant": "gaussian", "select_features": true}'
+variant logistic_regression "${F}_interactions" "$T_VAR" '{"variant": "interactions"}'
 variant svm "${F}_linear_wide" "$T_VAR" '{"kernel": "linear"}'
-variant logistic_regression "${F}_elastic" "$T_VAR" '{"variant": "linear", "transform": "standard"}'
-variant logistic_regression "${F}_splines" "$T_VAR" '{"variant": "splines", "transform": "standard", "l1_ratio": 0.0}'
-variant logistic_regression "${F}_combined" "$T_VAR" '{"variant": "combined", "transform": "standard", "l1_ratio": 0.0}'
+variant logistic_regression "${F}_splines" "$T_VAR" '{"variant": "splines"}'
+variant logistic_regression "${F}_combined" "$T_VAR" '{"variant": "combined"}'
 variant neural_network "${F}_plateau" "$T_VAR" '{"lr_schedule": "plateau"}'
 variant svm "${F}_rbf" "$T_VAR" '{"kernel": "rbf", "transform": "standard", "class_weight": "auto", "average": false}'
 

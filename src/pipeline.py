@@ -69,9 +69,14 @@ def steps() -> dict[str, Step]:
            Step(sel, "blunder rates", "src.01_selection.month.rates", None,
                 lambda: mtime(MONTH_DIR / "rates.csv"), ["cleanup of the month"])]
     for s in SELECTIONS:
-        out.append(Step(sel, f"{s} selection", "src.01_selection.sampling.select", None,
+        # the random selection was dropped; it is drawn only as the yardstick of the comparison
+        if s == "random":
+            module, args = "src.07_abandoned.dropped_approaches.01_selection.random_sampling.select_random", []
+        else:
+            module, args = "src.01_selection.sampling.select", ["--run", s]
+        out.append(Step(sel, f"{s} selection", module, None,
                         lambda s=s: mtime(SELECTION_ROOT / s / "selection.json"), ["cleanup of the month"],
-                        args=["--run", s]))
+                        args=args))
     out.append(Step(sel, "comparison of the selections", "src.01_selection.comparison.compare", None,
                     lambda: mtime(COMPARISON_DIR / "comparison.json"),
                     ["blunder rates"] + [f"{s} selection" for s in SELECTIONS]))

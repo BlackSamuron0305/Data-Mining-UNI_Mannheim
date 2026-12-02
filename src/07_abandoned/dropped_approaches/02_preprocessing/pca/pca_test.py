@@ -1,15 +1,15 @@
-"""Does PCA help? Logistic regression and naive Bayes with and without PCA on the same moves.
+"""Dropped: PCA. It lowered logistic regression at every size and left plain naive Bayes below our tuned one.
 
-The columns are prepared as in step 4 (gaps filled, scaled, categories one-hot), then either used as they are or
-replaced by their first k principal components. Logistic regression takes the C of its tuned run. Fitted on about
-3 million training moves (whole games), scored on the held-out training games (valid) and the test games.
+Logistic regression (the C of its tuned run) and plain Gaussian naive Bayes, without PCA and with 5, 10, 20 or 95 % of
+the variance in components, fitted on about 3 million training moves (whole games).
 
-Usage:  uv run python -m experiments.pca.pca_test
-Output: data/experiments/pca/results.csv
+Usage:  uv run python -m src.07_abandoned.dropped_approaches.02_preprocessing.pca.pca_test
+Output: results/results.csv next to this file
 """
 import importlib
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -23,7 +23,7 @@ from src.config import DATA, SEED
 
 common = importlib.import_module("src.04_data_mining.common")
 RUNS = DATA / "04_data_mining" / "stratified"
-OUT = DATA / "experiments" / "pca"
+OUT = Path(__file__).parent / "results"
 FIT_MOVES = 3_000_000
 COMPONENTS = [None, 5, 10, 20, 0.95]     # None: no PCA; 0.95: as many components as 95% of the variance needs
 

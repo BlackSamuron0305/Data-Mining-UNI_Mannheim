@@ -2,16 +2,12 @@
 
 Usage:  uv run python -m src.04_data_mining.random_forest.train [--features basic|context|engine] [--n-estimators 200]
             [--min-samples-leaf 200] [--max-features sqrt] [--max-samples 0.2] [--criterion gini|log_loss] [--extra]
-            [--grow] [--max-games N] [--name NAME]
+            [--grow] [--downsample-moves N] [--max-games N] [--name NAME]
 
 --extra draws every split's threshold at random (extremely randomised trees) instead of searching the best one.
 --grow adds GROW_STEP trees at a time, up to MAX_TREES, until the held-out log loss stops falling (n_estimators is
-then ignored); with tune.py --space wide the tuner may stop a weak forest on the way.
-
-Two variants of a kept run, refitted with its settings (tune.py --params-from random_forest/<run> --fit-options):
-fit_moves caps the forest at the same whole games as the run it refits, and calibration "isotonic" then fits the
-calibration on fitting games the forest did not see; downsample_moves keeps every blunder and a weighted share of the
-other moves instead of a random share of the games.
+then ignored); with tune.py --space wide the tuner may stop a weak forest on the way. --downsample-moves fits every
+blunder and a weighted share of the other moves, instead of a random share of the games (tuning.refit_max_moves).
 """
 import argparse
 
@@ -21,8 +17,7 @@ from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
 
 from src.config import SEED, WORKERS
 from src.common.metrics import scores
-from ..common import (FEATURE_SETS, Fitted, calibrate, calibration_split, cap_moves, downsample, fit_and_save, target,
-                      tree_features)
+from ..common import FEATURE_SETS, Fitted, cap_moves, downsample, fit_and_save, target, tree_features
 
 METHOD = "random_forest"
 DEFAULTS = {"n_estimators": 200, "min_samples_leaf": 200, "max_features": "sqrt", "max_samples": 0.2,
@@ -72,27 +67,13 @@ def grown(m, x, y_fit, x_watch, y_watch, report=None, weights=None):
     return history
 
 
-def calibration_games(fit_df, part, share):
-    """Calibration moves from the fitting games the forest does not see, about `share` of its own moves; a 20%
-    split of its games if it sees them all."""
-    unseen = fit_df[~fit_df["game_id"].isin(part["game_id"])]
-    if unseen.empty:
-        return calibration_split(part, share)
-    return part, cap_moves(unseen, int(share * len(part)), "ie500-forest-calibration")
-
-
 def fit(fit_df, valid_df, cols, n_estimators=200, min_samples_leaf=200, max_features="sqrt", max_samples=0.2,
-        criterion="gini", extra=False, grow=False, fit_moves=None, downsample_moves=None, calibration="none",
-        calibration_frac=0.2, report=None):
+        criterion="gini", extra=False, grow=False, downsample_moves=None, report=None):
     forest = ExtraTreesClassifier if extra else RandomForestClassifier
     m = forest(n_estimators=n_estimators, min_samples_leaf=min_samples_leaf, criterion=criterion,
                max_features=parse_max_features(max_features), max_samples=max_samples, bootstrap=True,
                n_jobs=WORKERS, random_state=SEED)
-    # the same salt as tune.py's refit, so fit_moves picks the same games as the run it refits
-    part = cap_moves(fit_df, fit_moves, "ie500-refit")
-    if calibration == "isotonic":
-        part, cal = calibration_games(fit_df, part, calibration_frac)
-    sample, weights = downsample(part, downsample_moves) if downsample_moves else (part, None)
+    sample, weights = downsample(fit_df, downsample_moves) if downsample_moves else (fit_df, None)
     x, y = tree_features(sample, cols), target(sample)
     history = []
     if grow:
@@ -102,11 +83,8 @@ def fit(fit_df, valid_df, cols, n_estimators=200, min_samples_leaf=200, max_feat
         history = grown(m, x, y, x_watch, target(watch), report, weights)
     else:
         m.fit(x, y, sample_weight=weights)
-    fitted = Fitted(m, cols, inputs="tree", info={"trees": len(m.estimators_), "fit_rows": len(sample)},
-                    history=history)
-    if calibration == "isotonic":
-        fitted = calibrate(fitted, part, cal)
-    return fitted
+    return Fitted(m, cols, inputs="tree", info={"trees": len(m.estimators_), "fit_rows": len(sample)},
+                  history=history)
 
 
 def main():
@@ -119,12 +97,13 @@ def main():
     ap.add_argument("--criterion", choices=["gini", "log_loss"], default=DEFAULTS["criterion"])
     ap.add_argument("--extra", action="store_true", help="extremely randomised trees")
     ap.add_argument("--grow", action="store_true", help="add trees until the held-out log loss stops falling")
+    ap.add_argument("--downsample-moves", type=int, default=None, help="every blunder, a weighted share of the rest")
     ap.add_argument("--max-games", type=int, default=None)
     ap.add_argument("--name", default=None)
     args = ap.parse_args()
     params = {"n_estimators": args.n_estimators, "min_samples_leaf": args.min_samples_leaf,
               "max_features": args.max_features, "max_samples": args.max_samples, "criterion": args.criterion,
-              "extra": args.extra, "grow": args.grow}
+              "extra": args.extra, "grow": args.grow, "downsample_moves": args.downsample_moves}
     d, m = fit_and_save(METHOD, fit, args.features, params, args.max_games, args.name)
 
     importance = pd.Series(m.model.feature_importances_, index=m.columns, name="importance")

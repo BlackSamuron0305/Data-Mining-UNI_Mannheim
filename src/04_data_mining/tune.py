@@ -204,22 +204,19 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
     table.to_csv(csv_path, index=False)
     best = dict(mod.DEFAULTS)
     best.update(study.best_trial.params)
-    best.update(options)
     return best, table
 
 
 def fit_options(method, device=None, overrides=None):
-    """Validated settings fixed for every fit, such as a logistic variant or the device."""
-    if overrides is not None and not isinstance(overrides, dict):
-        raise ValueError("--fit-options must be a JSON object")
+    """Settings passed to every fit but never searched: those of --fit-options (e.g. a logistic regression variant)
+    and the device (cpu or cuda), for a method that has one."""
     options = dict(overrides or {})
-    allowed = inspect.signature(method_module(method).fit).parameters
-    forbidden = {"fit_df", "valid_df", "cols", "sample_weight", "report"}
-    for k, v in options.items():
-        if k not in allowed or k in forbidden or not isinstance(v, (str, int, float, bool, type(None))):
-            raise ValueError(f"unsupported fixed fit option for {method}: {k}")
+    takes = inspect.signature(method_module(method).fit).parameters
+    unknown = [k for k in options if k not in takes]
+    if unknown:
+        raise ValueError(f"--fit-options: {method} has no setting {', '.join(unknown)}")
     if device:
-        if "device" not in allowed:
+        if "device" not in takes:
             raise SystemExit(f"--device: {method} runs on the CPU only")
         options["device"] = device
     return options
@@ -345,8 +342,8 @@ def main():
             db.unlink(missing_ok=True)
         best, table = tune(args.method, tune_df, valid, cols, args.sampler, trials, args.objective, csv_path,
                            storage=f"sqlite:///{db.resolve().as_posix()}",
-                           enqueue=starting_points(args.method, args.features, name, args.space, options), options=options,
-                           space=args.space)
+                           enqueue=starting_points(args.method, args.features, name, args.space, options),
+                           options=options, space=args.space)
         if args.cv and args.cv > 1:
             cv_check(args.method, tune_df, cols, table, args.objective, args.cv, csv_path.with_name("cv_check.csv"),
                      options, args.space)
@@ -354,7 +351,8 @@ def main():
     print(f"best: {best}")
     best.update(options)
 
-    method_sampling = any(best.get(k) is not None for k in ("fit_moves", "downsample_moves"))
+    # a downsampled fit picks its own moves from all of them; every other refit takes a random share of the games
+    method_sampling = best.get("downsample_moves") is not None
     refit_df = fit_df if method_sampling else cap_moves(fit_df, refit_moves or None, "ie500-refit")
     del fit_df
     mod = method_module(args.method)

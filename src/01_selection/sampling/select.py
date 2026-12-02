@@ -1,13 +1,15 @@
 """Step 1.4: draw the games of a selection from the pool and split them into training and test games.
 
-  random               every game has the same chance; a share of them are test games
-  stratified           every group (speed x mean Elo) gets its share of the month, and the same share of every group
+  stratified          every group (speed x mean Elo) gets its share of the month, and the same share of every group
                        are test games; the test games are balanced to the month's blunder rate in every bucket
                        (swap.py), the training games stay as drawn
   stratified_balanced  the same draw and split, with the training games balanced as well; its test games are the
                        same as in the stratified run, so both runs are scored on the same games
 
-Usage:  uv run python -m src.01_selection.sampling.select --run random|stratified|stratified_balanced   (after the cleanup)
+The random selection (every game the same chance) was dropped; it is in
+src/07_abandoned/dropped_approaches/01_selection/random_sampling/.
+
+Usage:  uv run python -m src.01_selection.sampling.select --run stratified|stratified_balanced   (after the cleanup)
 Output: data/01_selection/<run>/ (see write.py)
 """
 import argparse
@@ -16,22 +18,13 @@ import time
 
 import numpy as np
 
-from src.config import CFG, SELECTION_ROOT, SELECTIONS, log_path, setup_log
-from src.common.buckets import uniform
-from .draw import Pool, chance_by_group, draw_random, draw_stratified, same_chance, test_part
+from src.config import CFG, SELECTION_ROOT, log_path, setup_log
+from .draw import Pool, chance_by_group, draw_stratified, test_part
 from .swap import balance_part
 from .write import make_games, write_selection
 
 N = CFG["selection"]["n_games"]
-
-
-def random_draw(pool):
-    u = np.array([uniform(g, "ie500-random") for g in pool.games["game_id"]])
-    sel = draw_random(u, N)
-    test = test_part(np.zeros(len(sel)), pool.v[sel])
-    train, test = sel[~test], sel[test]
-    games = same_chance(make_games(pool, train, test), pool.meta["n_complete_games"])
-    return games, {"train": train, "test": test}, None
+RUNS = ["stratified", "stratified_balanced"]
 
 
 def stratified_draw(pool, balance_train: bool, log):
@@ -55,10 +48,7 @@ def run(name: str) -> None:
     log = logging.getLogger(name)
     t0 = time.time()
     pool = Pool()
-    if name == "random":
-        games, parts, stats = random_draw(pool)
-    else:
-        games, parts, stats = stratified_draw(pool, name == "stratified_balanced", log)
+    games, parts, stats = stratified_draw(pool, name == "stratified_balanced", log)
     write_selection(name, pool, games, parts, stats, time.time() - t0)
     log.info("%s: %s training and %s test games, %.1f min", name, f"{len(parts['train']):,}",
              f"{len(parts['test']):,}", (time.time() - t0) / 60)
@@ -66,5 +56,5 @@ def run(name: str) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", choices=SELECTIONS, required=True)
+    ap.add_argument("--run", choices=RUNS, required=True)
     run(ap.parse_args().run)

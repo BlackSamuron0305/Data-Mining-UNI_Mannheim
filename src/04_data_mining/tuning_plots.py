@@ -56,7 +56,8 @@ def slices(table, space, objective):
     have no score and are marked at the bottom, so that one can see whether pruning favoured some settings."""
     done = table[table["state"] == "COMPLETE"]
     stopped = table[table["state"] == "PRUNED"]
-    keys = [k for k in space if k in done]
+    # a setting the search held fixed (a variant's option) has one value only and no panel
+    keys = [k for k in space if k in done and table[k].astype(str).nunique() > 1]
     cols = min(3, len(keys))
     rows = math.ceil(len(keys) / cols)
     fig, axes = plt.subplots(rows, cols, figsize=(WIDTH, WIDTH / 3 * rows), sharey=True, squeeze=False,

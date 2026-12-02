@@ -6,7 +6,7 @@ Usage:  uv run python -m src.04_data_mining.decide [--features engine] [--bootst
 A change is kept if, on the held-out games, its paired difference against its reference favours it in log loss or in
 PR-AUC with a 95% interval that leaves out 0, and the other score is not clearly worse (its interval does not lie
 wholly on the worse side). Changes whose runs do not exist yet are listed as missing. The changes that failed this
-test are recorded in the change log, not here.
+test are in src/07_abandoned/dropped_approaches/.
 
 Writes data/05_evaluation/<selection>/decisions.csv and decisions.md (a table to copy into the change log),
 figures/decisions (the intervals of every change) and methods_ranges.tex (the search ranges of every method, for the
@@ -34,19 +34,12 @@ BEST_SINGLE = "best single run"     # the ensemble's reference: the best run of 
 CHANGES = [
     ("Gradient boosting: wider settings", "gradient_boosting/{F}_wide", "gradient_boosting/{F}_tuned"),
     ("Random forest: wider settings, growing", "random_forest/{F}_wide", "random_forest/{F}_tuned"),
-    ("Ensemble, stacked", "ensemble/stack", BEST_SINGLE),
     ("Random forest: downsampled", "random_forest/{F}_wide_downsampled", "random_forest/{F}_wide"),
-    ("Random forest: isotonic calibration", "random_forest/{F}_wide_calibrated", "random_forest/{F}_wide"),
-    ("Logistic regression: products", "logistic_regression/{F}_interactions", "logistic_regression/{F}_linear"),
-    ("Logistic regression: quantile scaling", "logistic_regression/{F}_quantile", "logistic_regression/{F}_linear"),
-    ("Logistic regression: elastic net", "logistic_regression/{F}_elastic", "logistic_regression/{F}_linear"),
-    ("Logistic regression: splines", "logistic_regression/{F}_splines", "logistic_regression/{F}_linear"),
+    ("Ensemble, stacked", "ensemble/stack", BEST_SINGLE),
+    ("Logistic regression: products", "logistic_regression/{F}_interactions", "logistic_regression/{F}_tuned"),
+    ("Logistic regression: splines", "logistic_regression/{F}_splines", "logistic_regression/{F}_tuned"),
     ("Logistic regression: splines and products", "logistic_regression/{F}_combined",
-     "logistic_regression/{F}_linear"),
-    ("Naive Bayes: isotonic calibration", "naive_bayes/{F}_calibrated", "naive_bayes/{F}_tuned"),
-    ("Naive Bayes: discretised", "naive_bayes/{F}_discrete", "naive_bayes/{F}_tuned"),
-    ("Naive Bayes: forward selection", "naive_bayes/{F}_selection", "naive_bayes/{F}_tuned"),
-    ("SVM: isotonic calibration", "svm/{F}_isotonic", "svm/{F}_tuned"),
+     "logistic_regression/{F}_tuned"),
     ("SVM: downsampled", "svm/{F}_downsampled", "svm/{F}_tuned"),
     ("SVM: scaling, class weights, averaging", "svm/{F}_linear_wide", "svm/{F}_tuned"),
     ("SVM: RBF approximation", "svm/{F}_rbf", "svm/{F}_tuned"),
