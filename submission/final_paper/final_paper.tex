@@ -391,22 +391,29 @@ what the engine adds. Table~\ref{tab:methods} lists the learners; all but XGBoos
 \begin{table}[b] % at the foot of the page, so that it does not come before the chapter heading
   \centering\footnotesize
   \caption{The learners with their trials and the search ranges of their hyperparameters (lr: learning rate; log
-    scale where marked; first-round limits in brackets). The chosen values are in each run's \texttt{run.json}.}
+    scale where marked; first-round limits in brackets; \emph{wider}: the second search, with its trials, where
+    its additions were kept). The chosen values are in each run's \texttt{run.json}.}
   \label{tab:methods}
   \begin{tabularx}{\textwidth}{@{}lX@{}}
     \toprule
     Learner (trials) & Hyperparameters and ranges \\
     \midrule
     Naive Bayes (25) & quantile or standard scaling; variance smoothing $10^{-4}$--10 [1] (log) \\
-    Logistic regression (10) & $C$: $10^{-3}$--$10^{2}$ (log) \\
-    Linear SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ [$10^{-2}$] (log); up to 50 [20] epochs \\
+    Logistic regression (10) & $C$: $10^{-3}$--$10^{2}$ (log); \emph{wider} (20): splines on 5--10 knots, products
+      of the 8--10 strongest numbers \\
+    SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ [$10^{-2}$] (log); up to 50 [20] epochs; \emph{wider} (20):
+      scaling, blunder cost 1--17, averaging; RBF approximation: width $10^{-4}$--10 (log), 256--2,048 features \\
     Decision tree (20) & depth 2--24 [16]; moves per leaf 100--10,000 (log) \\
-    Random forest (16) & moves per leaf 5 [20]--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$ \\
-    Gradient boosting (25) & lr 0.02--0.3, leaves 15--255, leaf size 20--5,000, L2 $10^{-3}$--30 (all log) \\
+    Random forest (16) & moves per leaf 5 [20]--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$;
+      \emph{wider} (30): moves per tree 5--50\,\%, features per split $0.1p$--$0.8p$, entropy, extremely
+      randomised trees, trees added until the validation loss stops falling \\
+    Gradient boosting (25) & lr 0.02--0.3, leaves 15--255, leaf size 20--5,000, L2 $10^{-3}$--30 (all log);
+      \emph{wider} (40): features per split $0.3p$--$p$, depth limit \\
     XGBoost (30) & lr 0.02--0.3, child weight 1--1,000, L2 $10^{-3}$--30 (log); depth 3--10; row and column
       share 0.5--1, 0.4--1 \\
     Neural network (20) & layers (32), (64, 32), (128, 64), (256, 128) [not 256]; L2 $10^{-6}$--$10^{-1}$
-      [$10^{-2}$], lr $3\cdot10^{-4}$--$10^{-2}$ [$3\cdot10^{-3}$] (log); up to 100 [50] epochs \\
+      [$10^{-2}$], lr $3\cdot10^{-4}$--$10^{-2}$ [$3\cdot10^{-3}$] (log); up to 100 [50] epochs; \emph{wider}
+      (20): scaling, learning-rate decay by 0.2--0.8 after two epochs without gain \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -419,19 +426,23 @@ rate per speed, per speed and rating, per band of the win probability, and after
 
 \textbf{Learners.} \emph{Naive Bayes} assumes independent features; ours are correlated, so we expect a fair
 order but overconfident probabilities \cite{niculescu2005calibration}. \emph{Logistic regression} is calibrated
-and readable but cannot combine features, so a clear lead of the trees means that situations carry more risk
-than their parts. The \emph{linear SVM} \cite{cortes1995svm} maximises a margin instead; it is trained by
-stochastic gradient descent with class weights (without them it predicts ``no blunder'' everywhere), and Platt
-scaling \cite{platt1999} on 20\,\% of the fitting games turns its scores into probabilities. The \emph{decision
+and readable but on its own neither bends nor combines features; we therefore also give it a spline of every
+number and the products of the strongest ones: if they close its gap to the trees, situations carry more risk
+than their parts. The \emph{SVM} \cite{cortes1995svm} maximises a margin instead, linear or, since an exact
+kernel SVM is too slow for millions of rows, on random features that approximate an RBF kernel
+\cite{rahimi2007random}; it is trained by stochastic gradient descent with class weights (without them it
+predicts ``no blunder'' everywhere), and Platt scaling \cite{platt1999} on 20\,\% of the fitting games turns its
+scores into probabilities. The \emph{decision
 tree} \cite{breiman1984cart} is our symbolic method: time pressure sets in below a threshold, which a split
 captures together with its interaction with rating; leaf rates are pulled towards the overall rate by 50 moves,
-so that no leaf predicts~0. The \emph{random forest} \cite{breiman2001forests} averages 200 deep trees and
-lowers variance, \emph{gradient boosting} \cite{friedman2001boosting} adds shallow trees fitted to the remaining
+so that no leaf predicts~0. The \emph{random forest} \cite{breiman2001forests} averages deep trees, added
+until the validation loss stops falling, and lowers variance, \emph{gradient boosting} \cite{friedman2001boosting} adds shallow trees fitted to the remaining
 errors and lowers bias; comparing them shows which error limits us. As boosting is expected to be best on tabular
 data, we use two implementations, scikit-learn's histogram variant \cite{ke2017lightgbm} and XGBoost. The
 \emph{neural network}, a multi-layer perceptron trained with Adam \cite{kingma2015adam}, is our non-symbolic
-method; its smooth functions show whether the step-like trees miss gradual effects. $k$ nearest neighbours and
-kernel SVMs are too slow for millions of rows.
+method; its smooth functions show whether the step-like trees miss gradual effects, and we average five
+networks trained from different seeds, as one small network depends on its seed. $k$ nearest neighbours are
+too slow for millions of rows.
 
 \textbf{Tuning.} Every learner is tuned by Bayesian optimisation with the tree-structured Parzen estimator
 \cite{bergstra2011tpe} of Optuna \cite{akiba2019optuna}, which, unlike a grid, spends its trials where earlier
@@ -442,6 +453,17 @@ the loss of the validation games, not of random moves, which would split games. 
 round five learners chose a value at the edge of its range; as the best value might lie beyond, we widened these
 ranges and searched again: the new best values lay inside the old ranges and the test PR-AUC moved by at most
 0.004, the width of its intervals. The balanced run reuses these settings, so that only its training games differ.
+
+\textbf{Additions.} A second, \emph{wider} search gives most learners settings the first one lacks
+(Table~\ref{tab:methods}) and searches them more thoroughly: TPE models the settings together, the first
+search's best is tried first, and trials that fall behind are stopped early. Forest, network and SVM are fitted on
+five million moves and so see only \stale{30}\,\% of the blunders; their \emph{downsampled} variant keeps every
+blunder and a share of the other moves, weighted so that the class totals stay those of all fitting moves.
+Every addition, and the network's seeds and its isotonic calibration, is kept only if, on the validation games,
+the paired difference to the plain learner, bootstrapped over whole games \cite{efron1993bootstrap}, is clearly
+better in log loss or PR-AUC (95\,\% interval) and not clearly worse in the other; the test games play no part.
+A search of 100 trials never beat the first search's best XGBoost setting: the optimum is flat, and gains come
+from new settings, not from more trials.
 
 \textbf{One hold-out instead of cross-validation.} With \stale{1.9} million validation moves a trial's score
 barely depends on which games are held out, while the 5-fold cross-validation of our proposal would cost five
@@ -477,24 +499,25 @@ intervals.
 % Uniform Optuna-tuned runs on the final 2026-11-30 S3 cluster tables (4,625,657 test moves).
 \begin{table}[t!]
   \centering\scriptsize\setlength{\tabcolsep}{3.2pt}
-  \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{bal.}: balanced training).}
+  \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{final}: engine features with the additions that held,
+    Chapter~\ref{ch:mining}; \emph{bal.}: balanced training).}
   \label{tab:results}
-  \begin{tabular}{@{}lrrrrrrrr@{}}
+  \begin{tabular}{@{}lrrrrrrrrr@{}}
     \toprule
-     & \multicolumn{3}{c}{PR-AUC} & \multicolumn{2}{c}{Log loss} & ROC-AUC & F1 & Lift 5\,\% \\
-    \cmidrule(lr){2-4}\cmidrule(lr){5-6}
-    Method & context & engine & bal. & context & engine & engine & engine & engine \\
+     & \multicolumn{4}{c}{PR-AUC} & \multicolumn{2}{c}{Log loss} & ROC-AUC & F1 & Lift 5\,\% \\
+    \cmidrule(lr){2-5}\cmidrule(lr){6-7}
+    Method & context & engine & final & bal. & context & engine & engine & engine & engine \\
     \midrule
-    Bucket rate (month) & \multicolumn{2}{c}{0.083} & 0.083 & \multicolumn{2}{c}{0.2063} & 0.637 & 0.140 & 1.84 \\
-    Opponent erred (best rule) & \multicolumn{2}{c}{0.107} & & \multicolumn{2}{c}{0.1983} & 0.643 & 0.255 & 3.49 \\
-    Naive Bayes & 0.151 & 0.200 & 0.200 & 0.1938 & 0.1831 & 0.803 & 0.278 & 4.77 \\
-    Logistic regression & 0.198 & 0.236 & 0.236 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.53 \\
-    Linear SVM & 0.196 & 0.232 & 0.232 & 0.1849 & 0.1730 & 0.828 & 0.308 & 5.45 \\
-    Decision tree & 0.239 & 0.268 & 0.268 & 0.1710 & 0.1638 & 0.856 & 0.338 & 6.00 \\
-    Random forest & 0.252 & 0.288 & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.32 \\
-    Gradient boosting & 0.264 & 0.307 & 0.307 & 0.1661 & 0.1570 & 0.873 & 0.367 & 6.59 \\
-    XGBoost & \textbf{0.267} & \textbf{0.312} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.876} & \textbf{0.370} & \textbf{6.67} \\
-    Neural network & 0.238 & 0.279 & 0.284 & 0.1710 & 0.1616 & 0.862 & 0.350 & 6.24 \\
+    Bucket rate (month) & \multicolumn{2}{c}{0.083} & & 0.083 & \multicolumn{2}{c}{0.2063} & 0.637 & 0.140 & 1.84 \\
+    Opponent erred (best rule) & \multicolumn{2}{c}{0.107} & & & \multicolumn{2}{c}{0.1983} & 0.643 & 0.255 & 3.49 \\
+    Naive Bayes & 0.151 & 0.200 & \stale{0.200} & 0.200 & 0.1938 & 0.1831 & 0.803 & 0.278 & 4.77 \\
+    Logistic regression & 0.198 & 0.236 & \stale{0.270} & 0.236 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.53 \\
+    SVM & 0.196 & 0.232 & \stale{0.244} & 0.232 & 0.1849 & 0.1730 & 0.828 & 0.308 & 5.45 \\
+    Decision tree & 0.239 & 0.268 & \stale{0.268} & 0.268 & 0.1710 & 0.1638 & 0.856 & 0.338 & 6.00 \\
+    Random forest & 0.252 & 0.288 & \stale{0.298} & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.32 \\
+    Gradient boosting & 0.264 & 0.307 & \stale{0.310} & 0.307 & 0.1661 & 0.1570 & 0.873 & 0.367 & 6.59 \\
+    XGBoost & \textbf{0.267} & \textbf{0.312} & \stale{\textbf{0.312}} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.876} & \textbf{0.370} & \textbf{6.67} \\
+    Neural network & 0.238 & 0.279 & \stale{0.289} & 0.284 & 0.1710 & 0.1616 & 0.862 & 0.350 & 6.24 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -502,8 +525,9 @@ intervals.
 Boosted trees with Stockfish features lead on every metric (Table~\ref{tab:results},
 Figure~\ref{fig:roc_pr}): tuned XGBoost reaches PR-AUC 0.312 (95\,\% CI $[0.310, 0.315]$) and log loss
 0.1561 vs.\ 0.2063 for \texttt{bucket\_rate/month} (BSS $= 0.151$, ECE $= 0.0010$), followed by histogram
-gradient boosting (0.307 PR-AUC, 0.1570 log loss; Phase-2 \texttt{xgboost/engine\_v2} and
-\texttt{ensemble/stack} reach 0.313, ECE $= 0.0005$). Both ensembles nearly
+gradient boosting (0.307 PR-AUC, 0.1570 log loss; \stale{0.310} with its additions). Stacking the four strongest
+models (\texttt{ensemble/stack}) moves PR-AUC by less than XGBoost's interval (\stale{0.3125}) but improves
+calibration (ECE \stale{0.0005}). Both ensembles nearly
 quadruple the bucket prior (0.083), and flagging opponent errors alone (0.107, lift 3.49$\times$) beats
 static lookup. The Stockfish features improve PR-AUC consistently (+0.045 XGBoost, +0.038 logistic
 regression), which is an important tactical signal to the models.
@@ -516,10 +540,13 @@ regression), which is an important tactical signal to the models.
 \end{figure}
 
 Chess board dynamics and structure are reflected by the model gaps, where logistic regression is well
-calibrated (ECE $= 0.0019$) but peaked at 0.236 PR-AUC without interactions, and Gaussian Naive Bayes
+calibrated (ECE $= 0.0019$) but stays at 0.236 PR-AUC on the plain features; with splines and products it reaches
+\stale{0.270}, level with the decision tree, so much of the trees' lead lies in bends and combinations of the
+features, as the SVM's kernel approximation confirms (0.232 to \stale{0.244}). Gaussian Naive Bayes
 (0.200 PR-AUC) remains overconfident under correlated features \cite{niculescu2005calibration} (smoothed
-ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming tuned random
-forests (0.288) and neural nets (0.279). Under
+ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming random forests
+(0.288; \stale{0.298} with the wider search and every blunder) and neural nets (0.279; \stale{0.289} over five
+seeds). Under
 validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1909) flags 8.0\,\% of moves to catch 45.6\,\%
 of blunders at 31.2\,\% precision, cutting accuracy from 94.5\,\% to 91.5\,\% while lifting MCC from 0.000 to
 0.334. Conversely, Max-$F_{0.5}$ (0.3030) alerts on 3.5\,\% at 40.6\,\% precision (7.36$\times$ lift) and the
@@ -594,16 +621,20 @@ bucket rate our direct benchmark.
 \label{ch:results}
 
 Yes, a blunder can be foreseen in part before the move is played. On 70,000 unseen games, XGBoost with our
-engine features reaches a PR-AUC of 0.312 (0.313 with stacking) against 0.083 for the blunder rate per speed,
+engine features reaches a PR-AUC of 0.312 (the same, \stale{0.3125}, stacked with three other models) against
+0.083 for the blunder rate per speed,
 rating and time left, with a log loss a quarter lower (goal~1). The signal lies in the position and the course of the
 game, not in the clock: how many moves lose is the strongest group of features, the last moves of both players the
 second, and the readable tree says the same in rules (goal~2). The lead holds in every speed, rating band, game
-phase and band of time left (goal~3). Balancing the training games changed no model (goal~4).
+phase and band of time left (goal~3). Balancing the training games changed no model (goal~4), and neither did
+longer searches; richer inputs and every blunder lifted the weaker learners instead, logistic regression most
+(0.236 to \stale{0.270}).
 
 \textbf{Limitations.} Only analysed games have labels, and players do not choose at random which games to
 analyse, so our rates may differ from those of all games. The labels come from Lichess's server analysis, our
 engine features from a shallower search. One month cannot show changes over time, and the same players occur in
-training and test games, so a model may partly learn their habits; a split by player would test this.
+training and test games, so a model may partly learn their habits; a split by player would test this. Each
+hyperparameter search ran once, with one seed on one sample of a million moves.
 
 \textbf{Use.} A lift of 6.67 ranks the dangerous moments of a game well enough for a broadcast or a
 training tool (Chapter~\ref{ch:goals}), such as the move after the opponent's mistake. It is no reliable warning
