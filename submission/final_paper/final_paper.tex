@@ -123,7 +123,7 @@ move, from what is known before it: clocks, position, evaluation, ratings and th
 model could show players when they tend to blunder, show viewers how hard a position is for the humans at the
 board, and tell when decisions under time pressure fail.
 
-The target is the ``??'' of a move: binary classification of moves, with about \stale{5.5}\,\% blunders. This project has 4 main
+The target is the ``??'' of a move: binary classification of moves, with about 5.5\,\% blunders. This project has 4 main
 goals: (1)~\emph{prediction}: beat the strongest simple baseline, the blunder rate per speed, rating and time
 left, in Average Precision and log loss on unseen games; (2)~\emph{explanation}: find which information
 carries the signal, in particular what an engine adds, with readable rules; (3)~\emph{robustness} across
@@ -200,20 +200,20 @@ Lichess derives the speed; \citealp{scalachessspeed}), the clock and the evaluat
 \textbf{Quality and target.} The file is written by the server, so ratings and clocks are numbers and moves are
 legal, which Chapter~\ref{ch:preprocessing} checks rather than assumes. Clocks are in almost every game, but
 evaluations and marks only in analysed ones, about 10\,\% of the month; games without them have no label and
-cannot be imputed, so such games are dropped. Of the \stale{580} million moves of the complete games, \stale{5.51}\,\% are
-blunders (August: \tbd\,\%; a model learns the rate of its month, a \emph{monthly bias}). Naively predicting no
-blunders results in the model being right on \stale{94.5}\,\% of the moves, so accuracy cannot judge our models. The
-rate depends on the situation (Figure~\ref{fig:rates}). In a first sample of \stale{945,171} moves it was
-\stale{7.8}\,\% below a rating of 1,200 and \stale{3.9}\,\% from 2,000 on, \stale{8.2}\,\% with less than a
-twentieth of the time left and \stale{4.8}\,\% with more than half, and \stale{27.7}\,\% right after the
-opponent lost 20 points of win probability, against \stale{4.3}\,\% otherwise. The baseline builds on rating and
+cannot be imputed, so such games are dropped. Of the 582 million moves of the complete games, 5.51\,\% are
+blunders (a model learns the rate of its month, a \emph{monthly bias}). Naively predicting no
+blunders results in the model being right on 94.5\,\% of the moves, so accuracy cannot judge our models. The
+rate depends on the situation (Figure~\ref{fig:rates}). In the 18.5 million training moves it was
+7.8\,\% below a rating of 1,200 and 3.8\,\% from 2,000 on, 8.0\,\% with less than a
+twentieth of the time left and 4.8\,\% with more than half, and 27.8\,\% right after the
+opponent lost 20 points of win probability, against 4.3\,\% otherwise. The baseline builds on rating and
 time left, our features on all three; Chapter~\ref{ch:preprocessing} relates every feature to the target.
 
 \begin{figure}[tb]
   \centering
   \includegraphics[width=.75\textwidth]{figures/rate_by_time_left}%
   \caption{Blunder rate by time left and speed: the month (line), training and test games (points). Dips at the
-    common start times are opening moves played with a full clock. \stale{[earlier run]}}
+    common start times are opening moves played with a full clock.}
   \label{fig:rates}
 \end{figure}
 
@@ -253,8 +253,8 @@ follow early blunders, exactly the moves we want to predict.
     \midrule
     all games of the file$^a$ & 31,674,536 & 41,228,526 & 15,224,219 & 555,136 & 89,616,462 \\
     bullet to classical, with evaluations & 1,828,324 & 4,000,639 & 2,814,790 & 176,661 & 8,820,414 \\
-    ratings, no computer, ended, legal moves & \stale{1,817,714} & \stale{3,957,995} & \stale{2,760,392} & \stale{170,797} & \stale{8,706,898} \\
-    clock, evaluation on every move (complete) & \stale{1,817,701} & \stale{3,957,938} & \stale{2,760,358} & \stale{170,792} & \stale{8,706,789} \\
+    ratings, no computer, ended, legal moves & 1,826,137 & 3,996,020 & 2,806,012 & 173,869 & 8,802,038 \\
+    clock, evaluation on every move (complete) & 1,826,075 & 3,995,735 & 2,805,645 & 173,833 & 8,801,288 \\
     \midrule
     \multicolumn{6}{@{}l}{\scriptsize $^a$ ``all'' includes 934,045 games of other speeds (ultrabullet,
       correspondence).} \\
@@ -262,14 +262,14 @@ follow early blunders, exactly the moves we want to predict.
   \end{tabular}
 \end{table}
 
-\textbf{Games, groups and buckets.} Stockfish needs about 40~ms per position, \stale{6,300} core-hours for all
-\stale{580} million moves, so we draw 350,000 games, about 250 core-hours. The unit is the whole game, as the
+\textbf{Games, groups and buckets.} Stockfish needs about 40~ms per position, 6,500 core-hours for all
+582 million moves, so we draw 350,000 games, about 250 core-hours. The unit is the whole game, as the
 moves of a game share players, clocks and position: no game gives moves to both training and test. Games fall
 into 28 \emph{groups}, four speeds times seven bands of the players' mean rating (below 750, steps of 250, 2,000
 and above); moves fall into 756 \emph{buckets}, speed $\times$ the mover's rating band $\times$ time left in
 30-second steps, the three factors of Chapter~\ref{ch:data} (the time left changes with every move, so it can
 only define buckets of moves). The buckets give the baseline and the checks. Every game has fixed random
-numbers, hashes of a seed and its id, so every draw from the pool (\stale{871,412} games) can be repeated.
+numbers, hashes of a seed and its id, so every draw from the pool (880,909 games) can be repeated.
 
 \textbf{Three designs.} A \emph{random} draw gives every group its share of the month only on average. We settled on a
 \emph{stratified} draw, as it gives it exactly and draws at random inside each group, removing this chance variation
@@ -287,8 +287,8 @@ model's lead over it is conservative. Whether balancing the \emph{training} game
 and compare it with 20 fresh stratified draws. The stratified run's training games ($\chi^2 = \stale{1{,}034}$
 over \stale{742} buckets) lie within the draws' 5th to 95th percentile (\stale{877--1,095}): as close to the
 month as chance allows. Balancing replaced \tbd{} test games and \stale{6.6}\,\% of the training games and
-removed almost all deviation ($\chi^2 \approx \stale{30}$). Training and test parts hold \stale{280,002} and
-\stale{69,998} games, \stale{18.7} and \stale{4.7} million moves.
+removed almost all deviation ($\chi^2 \approx \stale{30}$). Training and test parts hold 280,000 and
+70,000 games, 18.5 and 4.6 million moves.
 
 % ======================================================================================================
 % Step 2 of the process (src/02_preprocessing/). Checklist: missing values, outliers, validity,
@@ -333,7 +333,7 @@ combined it with Stockfish~19 \cite{stockfish} on the position before every move
 lose against it. A cheap depth-4 score of every legal move, enough to see a hanging queen, provides 15 columns: the losses of
 the five worst moves, the number of moves within an inaccuracy of the best, the shares of moves losing at least
 an inaccuracy, a mistake or a blunder, and the number of moves scored. The passes take 31 and 8~ms per position on one core,
-against 136~ms for depth 10 on every move; the \stale{24.4} million positions took \stale{15} hours on 16 cores.
+against 136~ms for depth 10 on every move; all positions of the drawn games took about 15 hours on 16 cores.
 
 \textbf{Cleaning.} \emph{Missing values} are structural (no earlier move before the first); dropping them would
 remove all openings, so Chapter~\ref{ch:transformation} fills and marks them. \emph{Outliers}: mate scores have
@@ -353,9 +353,9 @@ less informative. \emph{Weakness}: we drop features whose mutual information wit
 $\rho$ also captures non-linear relations, is below 1\,\% of the best feature's. Speed, rating and clock,
 on which the buckets rest, are always kept, as are move number and total material despite $\rho \approx
 -0.9$, since one measures how far the game has progressed and the other how simplified the position is.
-Domain removes \stale{7} features, redundancy none and weakness \stale{5} (colour, hour, kind of event,
-rating gap, check), leaving \stale{26}; boosting scored the same without them. With Stockfish only
-engine columns may go (\tbd{} of 15 remain), so leaving them out gives exactly the features without the engine. The repository
+Domain removes 7 features, redundancy none and weakness 5 (colour, hour, kind of event,
+rating gap, check), leaving 26; boosting scored the same without them. With Stockfish only
+engine columns may go (7 of 15 remain), so leaving them out gives exactly the features without the engine. The repository
 documents every removal with the measured numbers.
 
 % ======================================================================================================
@@ -424,52 +424,54 @@ each learner what we expected, the evidence that guided its tuning, and what we 
 
 \begin{table}[t]
   \centering\scriptsize
-  \caption{Expectation, evidence and decision per learner. Each addition was kept only if it held on the
-    validation games (Tuning); in brackets its change in validation PR-AUC.}
+  \caption{Expectation, evidence and decision per learner. An addition held only if it passed the rule of Tuning
+    on the validation games; \emph{Kept} names what the final model uses. In brackets: the change in validation
+    PR-AUC, unless another score is named.}
   \label{tab:decisions}
   \begin{tabularx}{\textwidth}{@{}lXl@{}}
     \toprule
     Learner & Expectation, evidence and decision & Kept \\
     \midrule
     Naive Bayes & Assumes independent features; ours are correlated, so we expect a fair order but overconfident
-      probabilities \cite{niculescu2005calibration}. The lecture's remedies did not help: bins pushed the
-      probabilities to 0 and 1 (log loss +\stale{1.07}), forward selection kept 8 features and lost ranking
-      (\stale{$-0.017$}), isotonic calibration tied moves (\stale{$-0.002$}). & quantile map \\
+      probabilities \cite{niculescu2005calibration}. Each of the lecture's remedies fixed one score and cost the
+      other: isotonic calibration removed the overconfidence (ECE 0.014 to 0.0007) but tied moves ($-0.002$),
+      bins raised the ranking (+0.016) but pushed probabilities to 0 and 1 (log loss +1.07), and forward
+      selection kept 8 features, better calibrated but worse at ranking ($-0.017$). & as tuned \\
     Logistic regression & Calibrated and readable, but neither bends nor combines features, and its learning curve
-      is flat from 0.25 to 5 million moves: richer inputs, not more data, can help. Splines on 5--10 knots for
-      every number (\stale{+0.026}) and products of the 8--10 strongest numbers (\stale{+0.011}) held, together
-      \stale{+0.035}: much of the trees' lead lies in bends and combinations. Quantile scaling and an elastic
-      net did not. & splines, products \\
+      is flat from 0.25 to 5 million moves: richer inputs, not more data, can help. Splines on every number
+      (+0.026) and products of the strongest numbers (+0.011) held, together +0.035: much of the trees' lead
+      lies in bends and combinations. Quantile scaling and an elastic net did not. & splines, products \\
     SVM \cite{cortes1995svm} & Class weights keep it from predicting ``no blunder'' everywhere, Platt scaling
       \cite{platt1999} on 20\,\% of the fitting games gives probabilities. An exact kernel SVM is too slow for
       millions of rows, random features approximating an RBF kernel \cite{rahimi2007random} are not: a wide kernel
-      held (\stale{+0.012}), as did min-max scaling, a blunder cost of 3 instead of the balanced 17 and averaged
-      descent (\stale{+0.003}), and downsampling (\stale{+0.002}). & RBF features \\
+      held (+0.012), the strongest of three additions that held alone; min-max scaling, a blunder cost of 3
+      instead of the balanced 17 and averaged descent (+0.003), and downsampling (+0.002) were not combined with
+      it. & RBF features \\
     Decision tree \cite{breiman1984cart} & Our symbolic method: a split captures where time pressure sets in and
       how it interacts with rating; leaf rates are pulled towards the overall rate by 50 moves, so no leaf
-      predicts 0. Entropy, a minimum gain and pruning made it worse (\stale{$-0.016$}): a leaf count tuned on one
-      million moves underfits 16.65 million. Grown best-first, the readable 16-leaf tree gains \stale{+0.007}. &
-      best-first rules \\
+      predicts 0. Entropy, a minimum gain, shrinkage and pruning made it worse ($-0.016$): a leaf cap tuned on
+      one million moves underfits 16.65 million. & as tuned \\
     Random forest \cite{breiman2001forests} & Lowers variance where boosting lowers bias, so the two show which
-      error limits us. Fitted on five million moves, it sees \stale{30}\,\% of the blunders while its learning
-      curve still rises: keeping every blunder held (\stale{+0.004}, though ECE rose from \stale{0.003} to
-      \stale{0.007}), as did more moves and features per tree, entropy and trees added until the validation loss
-      stops falling (\stale{+0.005}). & both \\
+      error limits us. Its second search held (+0.005): more moves and features per tree, entropy, and trees
+      added until the validation loss stops falling. Fitted on five million moves, it still sees only 30\,\% of
+      the blunders while its learning curve rises: keeping every blunder held on top (+0.004), though its ECE
+      rose from 0.003 to 0.007. & both \\
     Gradient boosting \cite{friedman2001boosting} & A second implementation \cite{ke2017lightgbm} of the expected
-      best family. It lacked XGBoost's random share of features per split; added, it chose \stale{69}\,\%
-      (\stale{+0.003}). Monotone constraints on 12 features with one direction across deciles made it worse
-      (\stale{$-0.004$}): a direction true on average fails in some splits. & features per split \\
+      best family. Its first search drew no random share of features, as XGBoost does per tree; a second search
+      that added one per split (it chose 69\,\%) and searched the other settings again held (+0.003). Monotone
+      constraints on 12 features with one direction across deciles made both boosting models worse ($-0.003$):
+      a direction true on average fails in some splits. & second search \\
     XGBoost \cite{chen2016xgboost} & Expected best. Its optimum is flat (Figure~\ref{fig:xgbtuning}): 100 trials
-      never beat the best of 30. The penalty per leaf $\gamma$, an L1 penalty and leaf-wise growth changed nothing,
-      monotone constraints made it worse (\stale{$-0.003$}): with L2 and early stopping on 16.65 million moves no
-      overfitting was left to curb. & as tuned \\
+      never beat the best of 30. The penalty per leaf $\gamma$, a cap on the leaf step, an L1 penalty and
+      leaf-wise growth changed nothing: with L2 tuned and early stopping, no overfitting was left to curb. &
+      as tuned \\
     Neural network \cite{kingma2015adam} & Our non-symbolic method: smooth functions show whether the step-like
       trees miss gradual effects. It chose the smallest layout, whose result depends on the seed: five seeds
-      averaged held (\stale{+0.011}); capped at five million moves like the forest, so did every blunder
-      (\stale{+0.008}), a learning rate cut after two epochs without gain (\stale{+0.003}) and isotonic
-      calibration (ECE \stale{0.0015} to \stale{0.0009}), each tested alone. & five seeds \\
-    Stack & A logistic regression on the log-odds of the best XGBoost, gradient boosting, network and forest,
-      cross-fitted on the validation games. The members err alike: a small gain (\stale{+0.0002}) and better
+      averaged held (+0.011), the strongest of four additions that held alone. Capped at five million moves like
+      the forest, every blunder (+0.008), a second search with a learning rate cut after two epochs without gain
+      (+0.003) and isotonic calibration (ECE 0.0017 to 0.0007) were not combined with it. & five seeds \\
+    Stack & A logistic regression on the log-odds of the final XGBoost, gradient boosting, network and forest,
+      cross-fitted on the validation games. The members err alike: a small gain (+0.0002) and better
       calibration; equal weights were worse. & stack \\
     \bottomrule
   \end{tabularx}
@@ -478,36 +480,41 @@ each learner what we expected, the evidence that guided its tuning, and what we 
 \textbf{Tuning.} Every learner is tuned by Bayesian optimisation with the tree-structured Parzen estimator
 \cite{bergstra2011tpe} of Optuna \cite{akiba2019optuna}, which, unlike a grid, spends its trials where earlier
 ones scored well, minimising the validation log loss. A trial fits on whole games with about one million moves,
-so that 10 to 30 trials per learner fit into hours; the best settings are refitted on all \stale{16.8} million
+so that 10 to 30 trials per learner fit into hours; the best settings are refitted on all 16.65 million
 fitting moves (five million for forest, network and SVM, for memory). Boosting rounds and epochs stop early on
 the loss of the validation games, not of random moves, which would split games. In a first
 round five learners chose a value at the edge of its range; as the best value might lie beyond, we widened these
 ranges and searched again: the new best values lay inside the old ranges and the test PR-AUC moved by at most
 0.004, the width of its intervals. The balanced run reuses these settings, so that only its training games differ.
-More trials alone do not help: XGBoost's optimum is flat, also where its learning rate meets the lower limit,
-which we therefore kept (Figure~\ref{fig:xgbtuning}). A second search
-therefore gave most learners settings the first one lacked (Table~\ref{tab:decisions}), modelling the settings
-together, starting from the first search's best and stopping trials that fall behind. Forest, network and SVM
-also get a \emph{downsampled} variant that keeps every blunder and a share of the other moves, weighted so that
-the class totals stay those of all fitting moves. An addition is kept only if, on the validation games, its paired
-difference to the learner without it, bootstrapped over whole games \cite{efron1993bootstrap}, is clearly better
-in log loss or PR-AUC (95\,\% interval) and not clearly worse in the other; the test games play no part.
+For XGBoost, more trials did not help: its optimum is flat, also where its learning rate meets the lower limit,
+which we kept (Figure~\ref{fig:xgbtuning}). A second search instead gave most learners settings the first one
+lacked (Table~\ref{tab:decisions}), modelling the settings together, starting from the first search's best and
+stopping trials that fall behind. Forest, network and SVM also get a \emph{downsampled} variant that keeps every
+blunder and a share of the other moves, weighted so that the class totals stay those of all fitting moves. An
+addition holds only if, on the validation games, its paired difference to the learner without it, bootstrapped
+over whole games \cite{efron1993bootstrap}, is clearly better in log loss or PR-AUC (95\,\% interval) and not
+clearly worse in the other; the test games play no part. Each addition was tested alone; we combined those that
+held for logistic regression and the forest, while for SVM and network time allowed no further runs, so their
+final model is the strongest single addition.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=.8\textwidth]{figures/xgboost_tuning}
   \caption{XGBoost's 30 trials against learning rate, depth and child weight (validation log loss; blue: the best).
     The learning rate decides; depth and child weight barely matter inside a broad floor. The best trials sit at
-    the range's lower limit of 0.02, which we kept: they already use up to \stale{2,900} of 3,000 rounds, and the
-    loss is nearly flat there.}
+    the range's lower limit of 0.02, which we kept: they already use up to 2,900 of 3,000 rounds, and the loss
+    barely changes between 0.02 and 0.03, so a lower rate would likely gain little.}
   \label{fig:xgbtuning}
 \end{figure}
 
-\textbf{One hold-out instead of cross-validation.} With \stale{1.9} million validation moves a trial's score
+\textbf{One hold-out instead of cross-validation.} With 1.9 million validation moves a trial's score
 barely depends on which games are held out, while the 5-fold cross-validation of our proposal would cost five
-times as much. We checked this: on five folds of the tuning games, the best setting beat the second best in
-\stale{four or five} folds wherever the two differed clearly, and otherwise they differed by less than
-\stale{0.00002} in log loss, a fiftieth of the spread between folds.
+times as much. We checked this on five folds of the tuning games (context features): the search's best setting
+beat the second best in four or five folds for naive Bayes, forest, SVM and XGBoost; for logistic regression and
+gradient boosting the two differed by less than 0.00001 in log loss, a hundredth of the spread between folds; for
+the decision tree and the network the second best won in five and three folds, by 0.0001 and 0.0006, still
+within that spread (0.0009 and 0.0012). One hold-out thus finds a setting close to the best, if not always the
+best.
 
 % ======================================================================================================
 % Step 5 of the process (src/05_evaluation/). Course outline: evaluation setup, analysis of the errors of the
@@ -537,8 +544,8 @@ intervals.
 % Uniform Optuna-tuned runs on the final 2026-11-30 S3 cluster tables (4,625,657 test moves).
 \begin{table}[t!]
   \centering\scriptsize\setlength{\tabcolsep}{3.2pt}
-  \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{final}: engine features with the additions that held,
-    Chapter~\ref{ch:mining}; \emph{bal.}: balanced training).}
+  \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{final}: engine features with what each learner
+    kept, Table~\ref{tab:decisions}; \emph{bal.}: balanced training).}
   \label{tab:results}
   \begin{tabular}{@{}lrrrrrrrrr@{}}
     \toprule
@@ -548,14 +555,14 @@ intervals.
     \midrule
     Bucket rate (month) & \multicolumn{2}{c}{0.083} & & 0.083 & \multicolumn{2}{c}{0.2063} & 0.637 & 0.140 & 1.84 \\
     Opponent erred (best rule) & \multicolumn{2}{c}{0.107} & & & \multicolumn{2}{c}{0.1983} & 0.643 & 0.255 & 3.49 \\
-    Naive Bayes & 0.151 & 0.200 & \stale{0.200} & 0.200 & 0.1938 & 0.1831 & 0.803 & 0.278 & 4.77 \\
-    Logistic regression & 0.198 & 0.236 & \stale{0.270} & 0.236 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.53 \\
-    SVM & 0.196 & 0.232 & \stale{0.244} & 0.232 & 0.1849 & 0.1730 & 0.828 & 0.308 & 5.45 \\
-    Decision tree & 0.239 & 0.268 & \stale{0.268} & 0.268 & 0.1710 & 0.1638 & 0.856 & 0.338 & 6.00 \\
-    Random forest & 0.252 & 0.288 & \stale{0.298} & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.32 \\
-    Gradient boosting & 0.264 & 0.307 & \stale{0.310} & 0.307 & 0.1661 & 0.1570 & 0.873 & 0.367 & 6.59 \\
-    XGBoost & \textbf{0.267} & \textbf{0.312} & \stale{\textbf{0.312}} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.876} & \textbf{0.370} & \textbf{6.67} \\
-    Neural network & 0.238 & 0.279 & \stale{0.289} & 0.284 & 0.1710 & 0.1616 & 0.862 & 0.350 & 6.24 \\
+    Naive Bayes & 0.151 & 0.200 & 0.200 & 0.200 & 0.1938 & 0.1831 & 0.803 & 0.278 & 4.77 \\
+    Logistic regression & 0.198 & 0.236 & 0.270 & 0.236 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.53 \\
+    SVM & 0.196 & 0.232 & 0.244 & 0.232 & 0.1849 & 0.1730 & 0.828 & 0.308 & 5.45 \\
+    Decision tree & 0.239 & 0.268 & 0.268 & 0.268 & 0.1710 & 0.1638 & 0.856 & 0.338 & 6.00 \\
+    Random forest & 0.252 & 0.288 & 0.298 & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.32 \\
+    Gradient boosting & 0.264 & 0.307 & 0.310 & 0.307 & 0.1661 & 0.1570 & 0.873 & 0.367 & 6.59 \\
+    XGBoost & \textbf{0.267} & \textbf{0.312} & \textbf{0.312} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.876} & \textbf{0.370} & \textbf{6.67} \\
+    Neural network & 0.238 & 0.279 & 0.289 & 0.284 & 0.1710 & 0.1616 & 0.862 & 0.350 & 6.24 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -563,9 +570,9 @@ intervals.
 Boosted trees with Stockfish features lead on every metric (Table~\ref{tab:results},
 Figure~\ref{fig:roc_pr}): tuned XGBoost reaches PR-AUC 0.312 (95\,\% CI $[0.310, 0.315]$) and log loss
 0.1561 vs.\ 0.2063 for \texttt{bucket\_rate/month} (BSS $= 0.151$, ECE $= 0.0010$), followed by histogram
-gradient boosting (0.307 PR-AUC, 0.1570 log loss; \stale{0.310} with its additions). Stacking the four strongest
-models (\texttt{ensemble/stack}) moves PR-AUC by less than XGBoost's interval (\stale{0.3125}) but improves
-calibration (ECE \stale{0.0005}). Both ensembles nearly
+gradient boosting (0.307 PR-AUC, 0.1570 log loss; 0.310 with its second search). Stacking the four strongest
+models (\texttt{ensemble/stack}) moves PR-AUC by less than XGBoost's interval (0.3125) but improves
+calibration (ECE 0.0005). Both boosting models nearly
 quadruple the bucket prior (0.083), and flagging opponent errors alone (0.107, lift 3.49$\times$) beats
 static lookup. The Stockfish features improve PR-AUC consistently (+0.045 XGBoost, +0.038 logistic
 regression), which is an important tactical signal to the models.
@@ -579,11 +586,11 @@ regression), which is an important tactical signal to the models.
 
 Chess board dynamics and structure are reflected by the model gaps, where logistic regression is well
 calibrated (ECE $= 0.0019$) but stays at 0.236 PR-AUC on the plain features; with splines and products it reaches
-\stale{0.270}, level with the decision tree, so much of the trees' lead lies in bends and combinations of the
-features, as the SVM's kernel approximation confirms (0.232 to \stale{0.244}). Gaussian Naive Bayes
+0.270, level with the decision tree, so much of the trees' lead lies in bends and combinations of the
+features, as the SVM's kernel approximation confirms (0.232 to 0.244). Gaussian Naive Bayes
 (0.200 PR-AUC) remains overconfident under correlated features \cite{niculescu2005calibration} (smoothed
 ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming random forests
-(0.288; \stale{0.298} with its second search and every blunder) and neural nets (0.279; \stale{0.289} over five
+(0.288; 0.298 with its second search and every blunder) and neural nets (0.279; 0.289 over five
 seeds). Under
 validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1909) flags 8.0\,\% of moves to catch 45.6\,\%
 of blunders at 31.2\,\% precision, cutting accuracy from 94.5\,\% to 91.5\,\% while lifting MCC from 0.000 to
@@ -659,14 +666,14 @@ bucket rate our direct benchmark.
 \label{ch:results}
 
 Yes, a blunder can be foreseen in part before the move is played. On 70,000 unseen games, XGBoost with our
-engine features reaches a PR-AUC of 0.312 (the same, \stale{0.3125}, stacked with three other models) against
+engine features reaches a PR-AUC of 0.312 (the same, 0.3125, stacked with three other models) against
 0.083 for the blunder rate per speed,
 rating and time left, with a log loss a quarter lower (goal~1). The signal lies in the position and the course of the
 game, not in the clock: how many moves lose is the strongest group of features, the last moves of both players the
 second, and the readable tree says the same in rules (goal~2). The lead holds in every speed, rating band, game
-phase and band of time left (goal~3). Balancing the training games changed no model (goal~4), and neither did
-longer searches; richer inputs and every blunder lifted the weaker learners instead, logistic regression most
-(0.236 to \stale{0.270}).
+phase and band of time left (goal~3). Balancing the training games changed no model (goal~4), and more trials
+did not change XGBoost; new settings, richer inputs and every blunder lifted five learners instead, logistic
+regression most (0.236 to 0.270).
 
 \textbf{Limitations.} Only analysed games have labels, and players do not choose at random which games to
 analyse, so our rates may differ from those of all games. The labels come from Lichess's server analysis, our
