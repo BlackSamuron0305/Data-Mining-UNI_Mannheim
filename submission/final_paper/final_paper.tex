@@ -391,29 +391,22 @@ what the engine adds. Table~\ref{tab:methods} lists the learners; all but XGBoos
 \begin{table}[b] % at the foot of the page, so that it does not come before the chapter heading
   \centering\footnotesize
   \caption{The learners with their trials and the search ranges of their hyperparameters (lr: learning rate; log
-    scale where marked; first-round limits in brackets; \emph{wider}: the second search, with its trials, where
-    its additions were kept). The chosen values are in each run's \texttt{run.json}.}
+    scale where marked; first-round limits in brackets). The chosen values are in each run's \texttt{run.json}.}
   \label{tab:methods}
   \begin{tabularx}{\textwidth}{@{}lX@{}}
     \toprule
     Learner (trials) & Hyperparameters and ranges \\
     \midrule
     Naive Bayes (25) & quantile or standard scaling; variance smoothing $10^{-4}$--10 [1] (log) \\
-    Logistic regression (10) & $C$: $10^{-3}$--$10^{2}$ (log); \emph{wider} (20): splines on 5--10 knots, products
-      of the 8--10 strongest numbers \\
-    SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ [$10^{-2}$] (log); up to 50 [20] epochs; \emph{wider} (20):
-      scaling, blunder cost 1--17, averaging; RBF approximation: width $10^{-4}$--10 (log), 256--2,048 features \\
+    Logistic regression (10) & $C$: $10^{-3}$--$10^{2}$ (log) \\
+    SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ [$10^{-2}$] (log); up to 50 [20] epochs \\
     Decision tree (20) & depth 2--24 [16]; moves per leaf 100--10,000 (log) \\
-    Random forest (16) & moves per leaf 5 [20]--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$;
-      \emph{wider} (30): moves per tree 5--50\,\%, features per split $0.1p$--$0.8p$, entropy, extremely
-      randomised trees, trees added until the validation loss stops falling \\
-    Gradient boosting (25) & lr 0.02--0.3, leaves 15--255, leaf size 20--5,000, L2 $10^{-3}$--30 (all log);
-      \emph{wider} (40): features per split $0.3p$--$p$, depth limit \\
+    Random forest (16) & moves per leaf 5 [20]--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$ \\
+    Gradient boosting (25) & lr 0.02--0.3, leaves 15--255, leaf size 20--5,000, L2 $10^{-3}$--30 (all log) \\
     XGBoost (30) & lr 0.02--0.3, child weight 1--1,000, L2 $10^{-3}$--30 (log); depth 3--10; row and column
       share 0.5--1, 0.4--1 \\
     Neural network (20) & layers (32), (64, 32), (128, 64), (256, 128) [not 256]; L2 $10^{-6}$--$10^{-1}$
-      [$10^{-2}$], lr $3\cdot10^{-4}$--$10^{-2}$ [$3\cdot10^{-3}$] (log); up to 100 [50] epochs; \emph{wider}
-      (20): scaling, learning-rate decay by 0.2--0.8 after two epochs without gain \\
+      [$10^{-2}$], lr $3\cdot10^{-4}$--$10^{-2}$ [$3\cdot10^{-3}$] (log); up to 100 [50] epochs \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -424,25 +417,63 @@ learning: a model that does not beat it has learned nothing beyond speed, rating
 rules show what single variables give: the overall rate (majority class as a probability) and the
 rate per speed, per speed and rating, per band of the win probability, and after an opponent's mistake.
 
-\textbf{Learners.} \emph{Naive Bayes} assumes independent features; ours are correlated, so we expect a fair
-order but overconfident probabilities \cite{niculescu2005calibration}. \emph{Logistic regression} is calibrated
-and readable but on its own neither bends nor combines features; we therefore also give it a spline of every
-number and the products of the strongest ones: if they close its gap to the trees, situations carry more risk
-than their parts. The \emph{SVM} \cite{cortes1995svm} maximises a margin instead, linear or, since an exact
-kernel SVM is too slow for millions of rows, on random features that approximate an RBF kernel
-\cite{rahimi2007random}; it is trained by stochastic gradient descent with class weights (without them it
-predicts ``no blunder'' everywhere), and Platt scaling \cite{platt1999} on 20\,\% of the fitting games turns its
-scores into probabilities. The \emph{decision
-tree} \cite{breiman1984cart} is our symbolic method: time pressure sets in below a threshold, which a split
-captures together with its interaction with rating; leaf rates are pulled towards the overall rate by 50 moves,
-so that no leaf predicts~0. The \emph{random forest} \cite{breiman2001forests} averages deep trees, added
-until the validation loss stops falling, and lowers variance, \emph{gradient boosting} \cite{friedman2001boosting} adds shallow trees fitted to the remaining
-errors and lowers bias; comparing them shows which error limits us. As boosting is expected to be best on tabular
-data, we use two implementations, scikit-learn's histogram variant \cite{ke2017lightgbm} and XGBoost. The
-\emph{neural network}, a multi-layer perceptron trained with Adam \cite{kingma2015adam}, is our non-symbolic
-method; its smooth functions show whether the step-like trees miss gradual effects, and we average five
-networks trained from different seeds, as one small network depends on its seed. $k$ nearest neighbours are
-too slow for millions of rows.
+\textbf{Learners.} The eight learners span the course's families, with the decision tree as our symbolic and the
+neural network as our non-symbolic method, and two implementations of boosting, the family expected to be best
+on tabular data; $k$ nearest neighbours are too slow for millions of rows. Table~\ref{tab:decisions} gives for
+each learner what we expected, the evidence that guided its tuning, and what we tried beyond its first search.
+
+\begin{table}[t]
+  \centering\scriptsize
+  \caption{Expectation, evidence and decision per learner. Each addition was kept only if it held on the
+    validation games (Tuning); in brackets its change in validation PR-AUC.}
+  \label{tab:decisions}
+  \begin{tabularx}{\textwidth}{@{}lXl@{}}
+    \toprule
+    Learner & Expectation, evidence and decision & Kept \\
+    \midrule
+    Naive Bayes & Assumes independent features; ours are correlated, so we expect a fair order but overconfident
+      probabilities \cite{niculescu2005calibration}. The lecture's remedies did not help: bins pushed the
+      probabilities to 0 and 1 (log loss +\stale{1.07}), forward selection kept 8 features and lost ranking
+      (\stale{$-0.017$}), isotonic calibration tied moves (\stale{$-0.002$}). & quantile map \\
+    Logistic regression & Calibrated and readable, but neither bends nor combines features, and its learning curve
+      is flat from 0.25 to 5 million moves: richer inputs, not more data, can help. Splines on 5--10 knots for
+      every number (\stale{+0.026}) and products of the 8--10 strongest numbers (\stale{+0.011}) held, together
+      \stale{+0.035}: much of the trees' lead lies in bends and combinations. Quantile scaling and an elastic
+      net did not. & splines, products \\
+    SVM \cite{cortes1995svm} & Class weights keep it from predicting ``no blunder'' everywhere, Platt scaling
+      \cite{platt1999} on 20\,\% of the fitting games gives probabilities. An exact kernel SVM is too slow for
+      millions of rows, random features approximating an RBF kernel \cite{rahimi2007random} are not: a wide kernel
+      held (\stale{+0.012}), as did min-max scaling, a blunder cost of 3 instead of the balanced 17 and averaged
+      descent (\stale{+0.003}), and downsampling (\stale{+0.002}). & RBF features \\
+    Decision tree \cite{breiman1984cart} & Our symbolic method: a split captures where time pressure sets in and
+      how it interacts with rating; leaf rates are pulled towards the overall rate by 50 moves, so no leaf
+      predicts 0. Entropy, a minimum gain and pruning made it worse (\stale{$-0.016$}): a leaf count tuned on one
+      million moves underfits 16.65 million. Grown best-first, the readable 16-leaf tree gains \stale{+0.007}. &
+      best-first rules \\
+    Random forest \cite{breiman2001forests} & Lowers variance where boosting lowers bias, so the two show which
+      error limits us. Fitted on five million moves, it sees \stale{30}\,\% of the blunders while its learning
+      curve still rises: keeping every blunder held (\stale{+0.004}, though ECE rose from \stale{0.003} to
+      \stale{0.007}), as did more moves and features per tree, entropy and trees added until the validation loss
+      stops falling (\stale{+0.005}). & both \\
+    Gradient boosting \cite{friedman2001boosting} & A second implementation \cite{ke2017lightgbm} of the expected
+      best family. It lacked XGBoost's random share of features per split; added, it chose \stale{69}\,\%
+      (\stale{+0.003}). Monotone constraints on 12 features with one direction across deciles made it worse
+      (\stale{$-0.004$}): a direction true on average fails in some splits. & features per split \\
+    XGBoost \cite{chen2016xgboost} & Expected best. Its optimum is flat (Figure~\ref{fig:xgbtuning}): 100 trials
+      never beat the best of 30. The penalty per leaf $\gamma$, an L1 penalty and leaf-wise growth changed nothing,
+      monotone constraints made it worse (\stale{$-0.003$}): with L2 and early stopping on 16.65 million moves no
+      overfitting was left to curb. & as tuned \\
+    Neural network \cite{kingma2015adam} & Our non-symbolic method: smooth functions show whether the step-like
+      trees miss gradual effects. It chose the smallest layout, whose result depends on the seed: five seeds
+      averaged held (\stale{+0.011}); capped at five million moves like the forest, so did every blunder
+      (\stale{+0.008}), a learning rate cut after two epochs without gain (\stale{+0.003}) and isotonic
+      calibration (ECE \stale{0.0015} to \stale{0.0009}), each tested alone. & five seeds \\
+    Stack & A logistic regression on the log-odds of the best XGBoost, gradient boosting, network and forest,
+      cross-fitted on the validation games. The members err alike: a small gain (\stale{+0.0002}) and better
+      calibration; equal weights were worse. & stack \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
 
 \textbf{Tuning.} Every learner is tuned by Bayesian optimisation with the tree-structured Parzen estimator
 \cite{bergstra2011tpe} of Optuna \cite{akiba2019optuna}, which, unlike a grid, spends its trials where earlier
@@ -453,17 +484,21 @@ the loss of the validation games, not of random moves, which would split games. 
 round five learners chose a value at the edge of its range; as the best value might lie beyond, we widened these
 ranges and searched again: the new best values lay inside the old ranges and the test PR-AUC moved by at most
 0.004, the width of its intervals. The balanced run reuses these settings, so that only its training games differ.
+More trials alone do not help: XGBoost's optimum is flat (Figure~\ref{fig:xgbtuning}). A second search
+therefore gave most learners settings the first one lacked (Table~\ref{tab:decisions}), modelling the settings
+together, starting from the first search's best and stopping trials that fall behind. Forest, network and SVM
+also get a \emph{downsampled} variant that keeps every blunder and a share of the other moves, weighted so that
+the class totals stay those of all fitting moves. An addition is kept only if, on the validation games, its paired
+difference to the learner without it, bootstrapped over whole games \cite{efron1993bootstrap}, is clearly better
+in log loss or PR-AUC (95\,\% interval) and not clearly worse in the other; the test games play no part.
 
-\textbf{Additions.} A second, \emph{wider} search gives most learners settings the first one lacks
-(Table~\ref{tab:methods}) and searches them more thoroughly: TPE models the settings together, the first
-search's best is tried first, and trials that fall behind are stopped early. Forest, network and SVM are fitted on
-five million moves and so see only \stale{30}\,\% of the blunders; their \emph{downsampled} variant keeps every
-blunder and a share of the other moves, weighted so that the class totals stay those of all fitting moves.
-Every addition, and the network's seeds and its isotonic calibration, is kept only if, on the validation games,
-the paired difference to the plain learner, bootstrapped over whole games \cite{efron1993bootstrap}, is clearly
-better in log loss or PR-AUC (95\,\% interval) and not clearly worse in the other; the test games play no part.
-A search of 100 trials never beat the first search's best XGBoost setting: the optimum is flat, and gains come
-from new settings, not from more trials.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.8\textwidth]{figures/xgboost_tuning}
+  \caption{XGBoost's 30 trials against the three settings that matter most (validation log loss; blue: the best).
+    The learning rate decides, near 0.02; depth and child weight barely matter inside a broad floor.}
+  \label{fig:xgbtuning}
+\end{figure}
 
 \textbf{One hold-out instead of cross-validation.} With \stale{1.9} million validation moves a trial's score
 barely depends on which games are held out, while the 5-fold cross-validation of our proposal would cost five
@@ -545,7 +580,7 @@ calibrated (ECE $= 0.0019$) but stays at 0.236 PR-AUC on the plain features; wit
 features, as the SVM's kernel approximation confirms (0.232 to \stale{0.244}). Gaussian Naive Bayes
 (0.200 PR-AUC) remains overconfident under correlated features \cite{niculescu2005calibration} (smoothed
 ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming random forests
-(0.288; \stale{0.298} with the wider search and every blunder) and neural nets (0.279; \stale{0.289} over five
+(0.288; \stale{0.298} with its second search and every blunder) and neural nets (0.279; \stale{0.289} over five
 seeds). Under
 validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1909) flags 8.0\,\% of moves to catch 45.6\,\%
 of blunders at 31.2\,\% precision, cutting accuracy from 94.5\,\% to 91.5\,\% while lifting MCC from 0.000 to
