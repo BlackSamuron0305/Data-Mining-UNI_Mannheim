@@ -484,7 +484,8 @@ the loss of the validation games, not of random moves, which would split games. 
 round five learners chose a value at the edge of its range; as the best value might lie beyond, we widened these
 ranges and searched again: the new best values lay inside the old ranges and the test PR-AUC moved by at most
 0.004, the width of its intervals. The balanced run reuses these settings, so that only its training games differ.
-More trials alone do not help: XGBoost's optimum is flat (Figure~\ref{fig:xgbtuning}). A second search
+More trials alone do not help: XGBoost's optimum is flat, also where its learning rate meets the lower limit,
+which we therefore kept (Figure~\ref{fig:xgbtuning}). A second search
 therefore gave most learners settings the first one lacked (Table~\ref{tab:decisions}), modelling the settings
 together, starting from the first search's best and stopping trials that fall behind. Forest, network and SVM
 also get a \emph{downsampled} variant that keeps every blunder and a share of the other moves, weighted so that
@@ -495,8 +496,10 @@ in log loss or PR-AUC (95\,\% interval) and not clearly worse in the other; the 
 \begin{figure}[t]
   \centering
   \includegraphics[width=.8\textwidth]{figures/xgboost_tuning}
-  \caption{XGBoost's 30 trials against the three settings that matter most (validation log loss; blue: the best).
-    The learning rate decides, near 0.02; depth and child weight barely matter inside a broad floor.}
+  \caption{XGBoost's 30 trials against learning rate, depth and child weight (validation log loss; blue: the best).
+    The learning rate decides; depth and child weight barely matter inside a broad floor. The best trials sit at
+    the range's lower limit of 0.02, which we kept: they already use up to \stale{2,900} of 3,000 rounds, and the
+    loss is nearly flat there.}
   \label{fig:xgbtuning}
 \end{figure}
 
