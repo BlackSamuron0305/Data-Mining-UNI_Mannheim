@@ -610,6 +610,79 @@ training tool (Chapter~\ref{ch:goals}), such as the move after the opponent's mi
 before every blunder: at its cut-off the model catches 46\,\% of them, and two of three flagged moves are
 fine.
 
+\textbf{Future work.} Each limitation suggests a next step: a split by player would show whether the model
+learns habits, further months would show changes over time, and using different agents or engines for the features would
+close the gap to the labels. Misses happen in calm positions (Section~\ref{sec:errors}), so features
+that capture the plan behind a move, not only its loss, may raise recall there. As there are limitations to the hardware and time available to us,
+and as some of the methods are outside the scope of the course, we leave these steps to future work.
+
 \bibliography{references}
+
+% ======================================================================================================
+% Appendix on page 13 (allowed by the lecturer): how to get the results from GitHub, and the runtime.
+\clearpage
+\appendix
+\chapter{Reproducing the Results}
+\label{app:reproduce}
+
+\textbf{Code and setup.} Everything is in \texttt{github.com/BlackSamuron0305/Data-Mining-UNI\_Mannheim}.
+We use the package manager \texttt{uv}; Python 3.14 and the exact package versions come from \texttt{uv.lock}.
+\begin{lstlisting}
+git clone https://github.com/BlackSamuron0305/Data-Mining-UNI_Mannheim.git
+cd Data-Mining-UNI_Mannheim
+uv sync                       # installs Python and the packages into .venv
+cp .env.example .env          # fill in the keys of our server (needed to download data)
+uv run pytest                 # optional check on small made-up games, no data needed
+\end{lstlisting}
+\texttt{config.yaml} decides where the pipeline starts (\texttt{data.start\_with}): the chosen step is downloaded
+from our server, every later step is computed, and a step whose result is up to date is skipped, so a stopped
+run continues. \texttt{uv run python -m src.pipeline --dry-run} shows what would be downloaded and computed.
+
+\textbf{Option A: only the results (no training).} Download the finished runs, then score them.
+\begin{lstlisting}
+uv run python -m src.common.server list      # what the server holds
+uv run python -m src.common.server download  # the steps chosen in config.yaml
+uv run python -m src.05_evaluation.validate  # all scores, tables, figures -> data/05_evaluation/stratified/
+\end{lstlisting}
+The scores of the paper are in \texttt{data/05\_evaluation/stratified/} (start with \texttt{summary.md};
+\texttt{differences.csv} holds the paired intervals, \texttt{decisions.md} the changes that held), the figures in
+its \texttt{figures/} folder. \texttt{validate --bootstrap 200} gives the same tables with wider intervals, faster.
+
+\textbf{Option B: retrain every model.} Start from the tables of step~3 (\texttt{start\_with:
+03\_transformation}); the games and the Stockfish columns are then downloaded, not recomputed.
+\begin{lstlisting}
+uv run python -m src.pipeline    # fills data/ up to step 3
+bash run_models.sh               # tuning of all 8 methods, ablation, balanced run, validation, importance
+bash run_improvements.sh         # Model Improvement Study: variants, ensemble, learning curves, decisions
+\end{lstlisting}
+\texttt{DEVICE=cuda} runs XGBoost on an NVIDIA GPU, \texttt{FEATURES=context} the runs without Stockfish, and
+\texttt{SMOKE=1 bash run\_improvements.sh} checks the whole batch on 3,000 games.
+
+\textbf{Option C: from the raw month.} \texttt{start\_with: raw} downloads the Lichess file of September 2026
+(about 30\,GB); \texttt{stockfish: compute} also runs the engine (needs \texttt{STOCKFISH\_PATH} in \texttt{.env}).
+
+\begin{table}[h!]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}Xlr@{}}
+    \toprule
+    What is run & Needs & Estimated time\\
+    \midrule
+    \texttt{uv run pytest} & nothing & 15\,s\\
+    Option A: download and \texttt{validate} & disk space$^a$ & 30--60\,min\\
+    Option B: \texttt{pipeline} from step~3 & download & 5--15\,min\\
+    Option B: \texttt{run\_models.sh} & 16+ cores, 32\,GB RAM & 6--12\,h\\
+    Option B: \texttt{run\_improvements.sh} & 32 threads, 62\,GB RAM & 7.5\,h$^b$\\
+    Option C: month cleanup, selections, move extraction & 30\,GB disk & about 1\,h\\
+    Option C: Stockfish on all moves (\texttt{stockfish: compute}) & 16 cores & about 15\,h$^c$\\
+    \bottomrule
+  \end{tabularx}
+  \caption{Runtimes on one desktop (16 cores, 32 threads); the unmarked ones are estimates. $^a$ Depends on the
+  connection. $^b$ Measured: 1 Dec 21:16 to 2 Dec 04:48, with earlier runs skipped. $^c$ Measured, about 250 core-hours.}
+  \label{tab:runtime}
+\end{table}
+
+The time of Option~B depends mostly on the tuning of random forest, network and SVM, which scale with cores and
+memory; without Stockfish (\texttt{FEATURES=context}) the runs are shorter. The seed is fixed, so a rerun on the
+same data reproduces the scores up to the thread order of the libraries.
 
 \end{document}
