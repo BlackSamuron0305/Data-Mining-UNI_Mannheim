@@ -12,7 +12,6 @@ dependencies = [
     "optuna>=5.1.0",
     "pandas>=3.1.0,!=3.1.1",
     "pyarrow>=26.0.0,!=26.0.1",
-    "pyyaml>=6.0.3",
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
     "urllib3>=2.8.0",

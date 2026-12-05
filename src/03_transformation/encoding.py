@@ -1,9 +1,9 @@
 """How the moves are coded for the models.
 
 Fixed for every model and set in step 3 (transform.py): the text columns as categories with a fixed list of values,
-and the training games held out to choose between runs. Learned by a model from the training games only, in its own
-pipeline in step 4: true/false as 1/0, gaps filled and numbers scaled (numeric_prep), categories as numbers for the
-trees (tree_features).
+true/false as 1/0, and the training games held out to choose between runs. Learned by a model from the training games
+only, in its own pipeline in step 4: gaps filled, numbers scaled and categories as 0/1 columns (numeric_prep). For the
+trees, tree_features numbers the categories by their place in the fixed list; nothing is learned there.
 """
 import numpy as np
 import pandas as pd
@@ -46,7 +46,7 @@ def fold_of(game_ids: pd.Series) -> pd.Categorical:
 
 
 def features(df, cols):
-    """The feature columns, booleans as numbers, categories kept as categories."""
+    """The feature columns, categories kept as categories; a true/false column still left becomes 1/0."""
     x = df[list(cols)].copy()
     for c in x.columns:
         if x[c].dtype == bool:
@@ -55,7 +55,7 @@ def features(df, cols):
 
 
 def tree_features(df, cols):
-    """Features for scikit-learn trees: a category becomes its rank, missing values stay NaN."""
+    """Features for scikit-learn trees: a category becomes its place in the fixed list, missing values stay NaN."""
     x = features(df, cols)
     for c in x.columns:
         if isinstance(x[c].dtype, pd.CategoricalDtype):

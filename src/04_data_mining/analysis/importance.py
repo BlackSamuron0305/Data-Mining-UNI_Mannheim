@@ -1,6 +1,6 @@
 """Permutation importance by feature group (and optionally by feature) of a fitted run, on the held-out games.
 
-Usage:  uv run python -m src.04_data_mining.importance [--run METHOD/NAME] [--moves 200000] [--repeats 3]
+Usage:  uv run python -m src.04_data_mining.analysis.importance [--run METHOD/NAME] [--moves 200000] [--repeats 3]
             [--by group feature]
 
 Shuffles the columns of each group together and measures how much the log loss rises; writes
@@ -14,7 +14,7 @@ import pandas as pd
 
 from src.config import RUNS_DIR, SEED, VALIDATION_DIR
 from src.common.metrics import scores
-from .common import TARGET, TUNING, Fitted, folds, groups_of, load
+from ..common import TARGET, TUNING, Fitted, folds, groups_of, load
 
 
 def runs_with_model():
@@ -88,7 +88,7 @@ def main():
     d = RUNS_DIR / run
     m = joblib.load(d / "model.joblib")
     if not isinstance(m, Fitted):
-        raise TypeError(f"{d}/model.joblib is not a Fitted model (an older run): train it again")
+        raise TypeError(f"{d}/model.joblib is not a Fitted model: train it again")
     valid = folds(load("train", m.columns))[1]
     if len(valid) > args.moves:
         valid = valid.sample(args.moves, random_state=SEED).reset_index(drop=True)

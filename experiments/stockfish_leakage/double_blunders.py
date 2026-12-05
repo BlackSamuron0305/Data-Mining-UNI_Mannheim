@@ -22,12 +22,15 @@ sf = pd.read_parquet(f"data/02_preprocessing/stockfish/{part}.parquet", columns=
 df = df.merge(sf, on=["game_id", "ply"], validate="one_to_one").sort_values(["game_id", "ply"]).reset_index(drop=True)
 
 same_prev = df["game_id"].eq(df["game_id"].shift(1))
-df["opp_blunder_before"] = same_prev & df["blunder"].shift(1, fill_value=False)   # the opponent's last move was ??
-df["r"] = df["eval_wp"] - df["sf_wp_best"]                                        # Lichess minus ours, at ply t
+# the opponent's last move was ??
+df["opp_blunder_before"] = same_prev & df["blunder"].shift(1, fill_value=False)
+# Lichess minus ours, at ply t
+df["r"] = df["eval_wp"] - df["sf_wp_best"]
 # the mover's win probability two plies earlier (before the opponent's move), seen from the mover
 df["wp_two_before"] = np.where(same_prev & df["game_id"].eq(df["game_id"].shift(2)), 1 - df["eval_wp"].shift(1), np.nan)
 same_next = df["game_id"].eq(df["game_id"].shift(-1))
-df["wp_after"] = np.where(same_next, 1 - df["eval_wp"].shift(-1), np.nan)          # mover, after the move
+# the mover's win probability after the move
+df["wp_after"] = np.where(same_next, 1 - df["eval_wp"].shift(-1), np.nan)
 
 after_opp = df[df["opp_blunder_before"]]
 print(f"{part}: {len(df):,} moves, blunder rate {df['blunder'].mean():.4f}")

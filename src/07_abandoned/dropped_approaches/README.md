@@ -1,9 +1,9 @@
 # Dropped approaches
 
 What we tried and did not keep, laid out like `src/`. Nothing here is imported by a step, a script or a test, except
-that `src.pipeline` still draws the random selection as the yardstick of step 1's comparison. Step 4's changes were
-decided on the held-out games against their own reference (`src/04_data_mining/decide.py`); the differences are in
-the Model Change Log.
+that `src.pipeline` draws the random selection as the yardstick of step 1's comparison. Step 4's changes were
+decided on the held-out games against their own reference (`src/04_data_mining/analysis/decide.py`); the
+results are in `data/05_evaluation/stratified/decisions.md` (on our server too).
 
 | Step | Approach | File | Why dropped |
 | --- | --- | --- | --- |
@@ -19,7 +19,12 @@ the Model Change Log.
 | 4 | Logistic regression: elastic net | `04_data_mining/logistic_regression/elastic_net.py` | No effect: the search chose no L1 at all; 33 features leave nothing to prune |
 | 4 | Naive Bayes: binned inputs | `04_data_mining/naive_bayes/discretised.py` | Probabilities pushed to 0 and 1 (log loss +1.07), though it ranked better |
 | 4 | Naive Bayes: forward feature selection | `04_data_mining/naive_bayes/forward_selection.py` | Worse (PR-AUC −0.017): the 8 features kept lost more than independence cost |
-| 4 | Isotonic calibration for naive Bayes, SVM, forest | `04_data_mining/calibration/isotonic.py` | PR-AUC −0.002 to −0.005: its steps tie moves; kept for the network only |
+| 4 | Isotonic calibration for naive Bayes, SVM, forest | `04_data_mining/calibration/isotonic.py` | PR-AUC −0.002 to −0.005: its steps tie moves; for the network it helped only in the stratified run |
 
-To rerun a step 4 change exactly as tested: `git checkout d0760d0` (run 1, 30 November) or `f6ee86e` (run 2,
-1 December), with that commit's `run_improvements.sh`.
+Where their runs are (stratified run, on our server too): in
+`data/04_data_mining/stratified/dropped/<method>/<name>/` (`*_search`, `*_v2`, `*_mono`, `monotone/`,
+`decision_tree/engine_wide`, `ensemble/mean`), one folder deeper than the other runs so that the validation does not
+score them, and in the normal run folders (`logistic_regression/engine_elastic`, `engine_quantile` and their
+reference `engine_linear`, `naive_bayes/engine_discrete`, `engine_selection`, `engine_calibrated`,
+`svm/engine_isotonic`, `random_forest/engine_wide_calibrated`, `xgboost/engine_wide`). The PCA results are in
+`02_preprocessing/pca/results/`.

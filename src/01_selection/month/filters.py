@@ -30,6 +30,13 @@ def same_filters(meta: dict) -> bool:
     return meta.get("filters") == FILTERS
 
 
+# The command of the cleanup of a month, for the messages that ask to run it
+def cleanup_step(month: str) -> str:
+    if month == CFG["month"]:
+        return "the cleanup (python -m src.01_selection.month.cleanup)"
+    return f"the cleanup (IE500_MONTH={month} python -m src.01_selection.month.cleanup --no-pool)"
+
+
 # Split the text into single games
 def split_games(text: str) -> Iterator[str]:
     starts = [m.start() for m in GAME_START_RE.finditer(text)]

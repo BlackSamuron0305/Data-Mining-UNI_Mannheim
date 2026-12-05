@@ -25,7 +25,8 @@ common = importlib.import_module("src.04_data_mining.common")
 RUNS = DATA / "04_data_mining" / "stratified"
 OUT = Path(__file__).parent / "results"
 FIT_MOVES = 3_000_000
-COMPONENTS = [None, 5, 10, 20, 0.95]     # None: no PCA; 0.95: as many components as 95% of the variance needs
+# None: no PCA; 0.95: as many components as 95% of the variance needs
+COMPONENTS = [None, 5, 10, 20, 0.95]
 
 
 def tuned_c(features):

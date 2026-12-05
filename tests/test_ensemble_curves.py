@@ -1,4 +1,4 @@
-"""Step 4: the ensemble of finished runs (ensemble.py) and the learning curves (learning_curves.py), on made-up moves."""
+"""Step 4: the ensemble (ensemble/train.py) and the learning curves (learning_curves.py), on made-up moves."""
 import importlib
 
 import numpy as np
@@ -7,8 +7,8 @@ from sklearn.metrics import average_precision_score
 
 from src.common.metrics import move_loss
 
-ensemble = importlib.import_module("src.04_data_mining.ensemble")
-curves = importlib.import_module("src.04_data_mining.learning_curves")
+ensemble = importlib.import_module("src.04_data_mining.ensemble.train")
+curves = importlib.import_module("src.04_data_mining.analysis.learning_curves")
 xgb_train = importlib.import_module("src.04_data_mining.xgboost.train")
 
 

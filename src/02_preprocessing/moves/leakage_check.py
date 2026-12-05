@@ -1,7 +1,7 @@
 """Leakage check: cut games at a random move, change everything from that move on, and check that the features
 of the moves up to the cut stay the same. The false predictors must change, which shows that the check works.
 
-Usage:  uv run python -m src.02_preprocessing.moves.leakage_check [--games 300] [--engine 5] [--pgn FILE]
+Usage:  uv run python -m src.02_preprocessing.moves.leakage_check [--games 2000] [--engine N] [--pgn FILE]
 Output: data/02_preprocessing/<selection>/leakage_check.json
 """
 from __future__ import annotations
@@ -88,7 +88,7 @@ def compare(full: pd.DataFrame, cut: pd.DataFrame, n: int) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--games", type=int, default=300, help="games to check for extract.py")
+    ap.add_argument("--games", type=int, default=2000, help="games to check for extract.py")
     ap.add_argument("--engine", type=int, default=0, help="games to check for stockfish.py as well (needs Stockfish)")
     ap.add_argument("--pgn", default=str(SELECTION_DIR / "train.pgn.zst"))
     args = ap.parse_args()

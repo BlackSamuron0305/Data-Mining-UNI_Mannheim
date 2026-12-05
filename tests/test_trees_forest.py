@@ -1,4 +1,4 @@
-"""Step 4: the decision tree's new settings and readable rules, and the random forest's growing and extra trees."""
+"""Step 4: the decision tree's settings and readable rules, and the random forest's growing and extra trees."""
 import importlib
 import re
 
@@ -10,7 +10,7 @@ from sklearn.tree import export_text
 
 tree = importlib.import_module("src.04_data_mining.decision_tree.train")
 forest = importlib.import_module("src.04_data_mining.random_forest.train")
-tune = importlib.import_module("src.04_data_mining.tune")
+tune = importlib.import_module("src.04_data_mining.tuning.tune")
 
 
 def moves(n_games=300, plies=20, seed=0):
@@ -49,7 +49,9 @@ def test_a_growing_forest_stops_when_the_held_out_loss_stops_falling():
     m = forest.fit(fit_df, valid, ["a", "b"], min_samples_leaf=20, grow=True,
                    report=lambda n, loss: steps.append((n, loss)))
     trees = len(m.model.estimators_)
-    assert trees % forest.GROW_STEP == 0 and trees <= forest.MAX_TREES
+    assert trees % forest.GROW_STEP == 0 and trees < forest.MAX_TREES
+    losses = [h["log_loss_watch"] for h in m.history]
+    assert losses[-1] > min(losses[:-1]) - 1e-6
     assert [n for n, _ in steps] == [h["trees"] for h in m.history]
     assert m.info["trees"] == trees
     # the summed tree probabilities are the forest's own

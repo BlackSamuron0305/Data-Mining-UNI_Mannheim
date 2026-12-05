@@ -1,6 +1,7 @@
 """Validation figures of the baseline and the best run of every method on the common test moves (used by validate.py).
 
-Writes roc_pr, calibration, gains, subgroups_gain, subgroups_pr_auc and paired_differences as .pdf and .png.
+Writes roc_pr, calibration, gains, subgroups_gain, subgroups_pr_auc, paired_differences, operating_points_metrics,
+stratified_vs_balanced, tree_depth4 and error_profile as .pdf and .png.
 """
 from __future__ import annotations
 
@@ -54,10 +55,27 @@ def save(fig, folder: Path, name: str) -> None:
     plt.close(fig)
 
 
+PLAIN_METHODS = {"bucket_rate": "baseline (bucket rate)", "baseline": "simple rule", "naive_bayes": "naive Bayes",
+                 "logistic_regression": "logistic regression", "svm": "linear SVM", "decision_tree": "decision tree",
+                 "random_forest": "random forest", "gradient_boosting": "gradient boosting", "xgboost": "XGBoost",
+                 "neural_network": "neural network", "ensemble": "stack"}
+PLAIN_FEATURES = {"p": "predicted risk", "mover_elo": "mover's rating", "move_no": "move number",
+                  "clock": "clock (seconds)", "clock_rel": "share of time left", "eval_wp": "win chance",
+                  "own_last_loss": "own last move's loss", "own_loss_recent": "own recent losses",
+                  "own_mistakes": "own mistakes so far", "opp_last_loss": "opponent's last move's loss",
+                  "legal_moves": "legal moves", "material_total": "material on the board"}
+
+
+def plain(run: str) -> str:
+    """The name of a run as the paper says it, e.g. 'XGBoost' for xgboost/engine_tuned."""
+    method = run.split(":")[-1].rsplit("/", 1)[0]
+    return PLAIN_METHODS.get(method, method.replace("_", " "))
+
+
 def legend(fig, st: dict, extra: list | None = None) -> None:
     h = []
     for r, s in st.items():
-        h.append(Line2D([], [], label=r, **s))
+        h.append(Line2D([], [], label=plain(r), **s))
     if extra:
         h += extra
     fig.legend(handles=h, loc="lower center", bbox_to_anchor=(.5, .99), ncol=min(3, len(h)))
@@ -99,7 +117,7 @@ def roc_pr(y, preds: dict, st: dict, cuts: dict, folder: Path) -> None:
           ylim=(0, None))
     a.set_title("ROC")
     b.set_title("precision and recall")
-    legend(fig, st, [Line2D([], [], marker="o", ms=3, ls="", color=MUTED, label="cut-off from valid"),
+    legend(fig, st, [Line2D([], [], marker="o", ms=3, ls="", color=MUTED, label="cut-off chosen on validation games"),
                      Line2D([], [], color=MUTED, lw=.7, ls=":", label="guessing")])
     fig.tight_layout(w_pad=1.5)
     save(fig, folder, "roc_pr")
@@ -201,16 +219,17 @@ def draw(y: np.ndarray, preds: dict, base: str | None, cuts: dict, sub: pd.DataF
     return names
 
 
-def differences(diff: pd.DataFrame, reference: str, folder: Path, order: list[str] | None = None) -> None:
+def differences(diff: pd.DataFrame, reference: str, folder: Path) -> None:
     """Paired differences against the reference run (validate.py, differences.csv): every run's log-loss and PR-AUC
     difference with its 95% interval, on the held-out and on the test games; points right of 0 favour the run. The
-    baselines are left out: they are so far behind that they would squeeze the learners onto the zero line."""
+    baselines are left out: they are so far behind that they would squeeze the learners onto the zero line. The
+    ablation runs are left out too: they are not methods."""
     parts = [p for p in ("valid", "test") if p in set(diff["part"])]
-    if order is None:
-        # closest to the reference first: by the log-loss difference on the held-out games
-        ll = diff[(diff["part"] == parts[0]) & (diff["score"] == "log_loss")]
-        order = ll.sort_values("difference")["run"].tolist()
-    runs = [r for r in order if r in set(diff["run"]) and not r.split(":")[-1].startswith(("bucket_rate/", "baseline/"))]
+    # closest to the reference first: by the log-loss difference on the held-out games
+    ll = diff[(diff["part"] == parts[0]) & (diff["score"] == "log_loss")]
+    order = ll.sort_values("difference")["run"].tolist()
+    left_out = ("bucket_rate/", "baseline/", "ablation/")
+    runs = [r for r in order if not r.split(":")[-1].startswith(left_out)]
     if not runs:
         return
     fig, axes = plt.subplots(len(parts), 2, figsize=(WIDTH, 0.9 + 0.22 * len(runs) * len(parts)), squeeze=False,
@@ -311,9 +330,11 @@ def stratified_vs_balanced(
     res: pd.DataFrame,
     iv: pd.DataFrame | None,
     folder: Path,
-    other_label: str = "stratified_balanced",
+    main_label: str,
+    other_label: str,
 ) -> bool:
-    """Compare paired stratified vs balanced test runs on PR-AUC and Log-Loss with 95% CIs."""
+    """Compare the paired runs of the main selection (main_label) and of another (other_label) on the test games:
+    PR-AUC and log loss with 95% intervals."""
     test = res[(res["part"] == "test") & (res["moves_on"] == "common")]
     run_set = set(test["run"])
     prefix = f"{other_label}:"
@@ -383,7 +404,7 @@ def stratified_vs_balanced(
     a.set_title("ranking on shared test games")
     b.set_title("probability calibration & loss")
     handles = [
-        Line2D([], [], marker="o", ms=4, ls="", color="#0072B2", label="stratified"),
+        Line2D([], [], marker="o", ms=4, ls="", color="#0072B2", label=main_label.replace("_", " ")),
         Line2D([], [], marker="s", ms=4, ls="", color="#D55E00", label=other_label.replace("_", " ")),
     ]
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.99), ncol=2)
@@ -437,6 +458,38 @@ def _compact_count(n: float) -> str:
     return f"{n_int:,}"
 
 
+def outcome_heatmap(ax, cells_csv: Path, label_size: float = 6.5, cell_size: float = 5.8, names: dict = PLAIN_FEATURES) -> None:
+    """The mean of each feature per outcome (caught, missed, false alarm, quiet), coloured by row."""
+    cel = pd.read_csv(cells_csv, index_col=0)
+    counts = cel.loc["moves"].to_dict() if "moves" in cel.index else {}
+    if "moves" in cel.index:
+        cel = cel.drop(index="moves")
+    cols = [c for c in ("caught", "missed", "false alarm", "quiet") if c in cel.columns]
+    cel = cel[cols].apply(pd.to_numeric, errors="coerce")
+    vals = cel.to_numpy(dtype=float)
+    row_mean = np.nanmean(vals, axis=1, keepdims=True)
+    row_std = np.nanstd(vals, axis=1, keepdims=True)
+    z = np.divide(vals - row_mean, np.where(row_std > 1e-12, row_std, 1.0))
+    z = np.where(np.isfinite(z), z, 0.0)
+    ax.imshow(z, aspect="auto", cmap="RdBu_r", vmin=-1.8, vmax=1.8)
+    col_labels = [f"{c}\n({_compact_count(counts[c])})" if c in counts and np.isfinite(counts[c]) else c for c in cols]
+    ax.set_xticks(np.arange(len(cols)), col_labels, fontsize=label_size)
+    ax.set_yticks(np.arange(len(cel.index)), [names.get(f, f) for f in cel.index], fontsize=label_size)
+    ax.grid(visible=False)
+    for ri in range(vals.shape[0]):
+        for ci in range(vals.shape[1]):
+            v = vals[ri, ci]
+            if not np.isfinite(v):
+                txt = "-"
+            elif abs(v) >= 100:
+                txt = f"{v:.0f}"
+            elif abs(v) >= 10:
+                txt = f"{v:.1f}"
+            else:
+                txt = f"{v:.2f}"
+            ax.text(ci, ri, txt, ha="center", va="center", fontsize=cell_size, color="white" if abs(z[ri, ci]) > 1.05 else INK)
+
+
 def error_profile(sub_csv: Path, cells_csv: Path, folder: Path) -> bool:
     """Plot subgroup recall vs false-alarm rate and normalized feature profiles across the 4 cells."""
     has_sub = sub_csv.exists()
@@ -467,40 +520,28 @@ def error_profile(sub_csv: Path, cells_csv: Path, folder: Path) -> bool:
         ax_sub.barh(y_pos - h_bar / 2, 100 * picked["false_alarm_rate"], height=h_bar, color="#D55E00", label="false-alarm rate (%)")
         ax_sub.set_yticks(y_pos, labels, fontsize=6.5)
         ax_sub.set_xlabel("rate (%)")
-        ax_sub.set_title("lowest vs highest recall subgroups", pad=18)
+        ax_sub.set_title("subgroups with the lowest and highest recall", pad=18)
         ax_sub.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=False, fontsize=6.5)
 
     if ax_cel is not None:
-        cel = pd.read_csv(cells_csv, index_col=0)
-        counts = cel.loc["moves"].to_dict() if "moves" in cel.index else {}
-        if "moves" in cel.index:
-            cel = cel.drop(index="moves")
-        cols = [c for c in ("caught", "missed", "false alarm", "quiet") if c in cel.columns]
-        cel = cel[cols].apply(pd.to_numeric, errors="coerce")
-        vals = cel.to_numpy(dtype=float)
-        row_mean = np.nanmean(vals, axis=1, keepdims=True)
-        row_std = np.nanstd(vals, axis=1, keepdims=True)
-        z = np.divide(vals - row_mean, np.where(row_std > 1e-12, row_std, 1.0))
-        z = np.where(np.isfinite(z), z, 0.0)
-        ax_cel.imshow(z, aspect="auto", cmap="RdBu_r", vmin=-1.8, vmax=1.8)
-        col_labels = [f"{c}\n({_compact_count(counts[c])})" if c in counts and np.isfinite(counts[c]) else c for c in cols]
-        ax_cel.set_xticks(np.arange(len(cols)), col_labels, fontsize=6.5)
-        ax_cel.set_yticks(np.arange(len(cel.index)), cel.index, fontsize=6.5)
-        ax_cel.grid(visible=False)
-        for ri in range(vals.shape[0]):
-            for ci in range(vals.shape[1]):
-                v = vals[ri, ci]
-                if not np.isfinite(v):
-                    txt = "-"
-                elif abs(v) >= 100:
-                    txt = f"{v:.0f}"
-                elif abs(v) >= 10:
-                    txt = f"{v:.1f}"
-                else:
-                    txt = f"{v:.2f}"
-                ax_cel.text(ci, ri, txt, ha="center", va="center", fontsize=5.8, color="white" if abs(z[ri, ci]) > 1.05 else INK)
-        ax_cel.set_title("mean features by error cell (row-standardized)", pad=18)
+        outcome_heatmap(ax_cel, cells_csv)
+        ax_cel.set_title("mean of each feature per outcome (colour: row-standardised)", pad=18)
 
     fig.tight_layout(w_pad=1.4)
     save(fig, folder, "error_profile")
+    return True
+
+
+def error_profile_paper(cells_csv: Path, folder: Path) -> bool:
+    """The heatmap of error_profile alone, at the size it is printed in the paper (half the text width)."""
+    if not cells_csv.exists():
+        return False
+    folder.mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(.49 * .93 * WIDTH, 1.62))
+    short = {**PLAIN_FEATURES, "own_last_loss": "own last loss", "opp_last_loss": "opponent's last loss",
+             "material_total": "material"}
+    outcome_heatmap(ax, cells_csv, label_size=5.5, cell_size=5, names=short)
+    ax.tick_params(length=0, pad=1.5)
+    fig.tight_layout(pad=.1)
+    save(fig, folder, "error_profile_paper")
     return True

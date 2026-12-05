@@ -14,8 +14,8 @@ from src.common.metrics import f32
 from .groups import DIMENSIONS
 
 CELLS = ["caught", "missed", "false alarm", "quiet"]
-FEATURES = ["mover_elo", "elo_diff", "move_no", "clock", "clock_rel", "eval_wp", "own_last_loss", "own_loss_recent",
-            "own_mistakes", "opp_last_loss", "legal_moves", "in_check", "material_total"]
+FEATURES = ["mover_elo", "move_no", "clock", "clock_rel", "eval_wp", "own_last_loss", "own_loss_recent",
+            "own_mistakes", "opp_last_loss", "legal_moves", "material_total"]
 
 
 def cells(y: np.ndarray, flag: np.ndarray) -> np.ndarray:
@@ -74,8 +74,8 @@ def md_table(t: pd.DataFrame, index: str, fmt: str = ".3f") -> list[str]:
     return out
 
 
-def analyse(run: str, df: pd.DataFrame, cut: float, folder: Path) -> list[str]:
-    """Writes the error analysis of a run's test moves and returns the lines of the summary."""
+def analyse(run: str, df: pd.DataFrame, cut: float, folder: Path) -> None:
+    """Writes the error analysis of a run's test moves."""
     folder.mkdir(parents=True, exist_ok=True)
     y = df[TARGET].to_numpy(dtype=bool)
     flag = f32(df["p"]) >= np.float32(cut)
@@ -112,4 +112,3 @@ def analyse(run: str, df: pd.DataFrame, cut: float, folder: Path) -> list[str]:
     if dims:
         lines += ["All subgroups: by_subgroup.csv.", ""]
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return lines

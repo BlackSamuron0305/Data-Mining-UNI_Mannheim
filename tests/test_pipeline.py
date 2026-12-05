@@ -55,21 +55,12 @@ def test_an_always_step_runs_every_time(tmp_path):
     assert done(steps)["A"] is False
 
 
-def test_without_a_step_the_plan_follows_config(monkeypatch):
-    monkeypatch.setattr(pipeline, "START_WITH", "01_selection")
-    monkeypatch.setattr(pipeline, "DOWNLOADED", ["01_selection"])
-    assert pipeline.plan() == (["02_preprocessing", "03_transformation"], ["01_selection"])
+def test_without_a_step_every_step_is_computed():
+    assert pipeline.plan() == ["01_selection", "02_preprocessing", "03_transformation"]
 
 
-def test_one_step_is_computed_whatever_the_start(monkeypatch):
-    monkeypatch.setattr(pipeline, "START_WITH", "03_transformation")
-    monkeypatch.setattr(pipeline, "DOWNLOADED", ["03_transformation"])
-    assert pipeline.plan("01_selection") == (["01_selection"], [])
-
-
-def test_one_step_downloads_only_the_earlier_steps(monkeypatch):
-    monkeypatch.setattr(pipeline, "DOWNLOADED", ["01_selection", "02_preprocessing"])
-    assert pipeline.plan("02_preprocessing") == (["02_preprocessing"], ["01_selection"])
+def test_one_step_alone():
+    assert pipeline.plan("02_preprocessing") == ["02_preprocessing"]
 
 
 def test_an_unknown_step_is_refused():

@@ -1,10 +1,13 @@
 # Scores of the predicted blunder probabilities, used by training and evaluation
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
 
+log = logging.getLogger("metrics")
 EPS = 1e-7
 
 
@@ -71,7 +74,7 @@ def best_cutoff(y, p, objective: str = "f1", target_precision: float | None = No
     if objective == "f1":
         f1 = 2 * tp / np.maximum(tp + fp + total_pos, 1)
         return float(cut[np.argmax(f1)])
-    if objective in ("f0.5", "f05"):
+    if objective == "f0.5":
         f05 = 1.25 * tp / np.maximum(tp + fp + 0.25 * total_pos, 1)
         return float(cut[np.argmax(f05)])
     if objective == "precision_target":
@@ -80,11 +83,13 @@ def best_cutoff(y, p, objective: str = "f1", target_precision: float | None = No
         prec = tp / np.maximum(tp + fp, 1)
         eligible = prec >= target_precision
         if np.any(eligible):
-            # Maximize recall (tp) among eligible thresholds; np.argmax picks first index (highest cutoff) on ties
+            # of the cut-offs that reach the target, the one that catches the most blunders (the highest on a tie)
             score = np.where(eligible, tp, -1.0)
             return float(cut[int(np.argmax(score))])
+        log.warning("no cut-off reaches a precision of %.2f (at most %.3f): the cut-off with the highest precision "
+                    "is used", target_precision, prec.max())
         return float(cut[int(np.argmax(prec))])
-    raise ValueError(f"unknown objective {objective!r}; expected 'f1', 'f0.5', 'f05', or 'precision_target'")
+    raise ValueError(f"unknown objective {objective!r}; expected 'f1', 'f0.5' or 'precision_target'")
 
 
 def _confusion_metrics(tp: float, fp: float, fn: float, tn: float) -> dict:
@@ -99,13 +104,13 @@ def _confusion_metrics(tp: float, fp: float, fn: float, tn: float) -> dict:
     f05 = 1.25 * tp / f05_den if f05_den else np.nan
     mcc = (tp * tn - fp * fn) / den if den else 0.0
     return {
-        "accuracy": float(acc) if not np.isnan(acc) else np.nan,
+        "accuracy": float(acc),
         "precision": float(prec),
-        "recall": float(rec) if not np.isnan(rec) else np.nan,
-        "f1": float(f1) if not np.isnan(f1) else np.nan,
-        "f05": float(f05) if not np.isnan(f05) else np.nan,
+        "recall": float(rec),
+        "f1": float(f1),
+        "f05": float(f05),
         "mcc": float(mcc),
-        "balanced_accuracy": float((rec + spec) / 2) if not (np.isnan(rec) or np.isnan(spec)) else np.nan,
+        "balanced_accuracy": float((rec + spec) / 2),
     }
 
 
@@ -125,12 +130,17 @@ def top_name(k: float) -> str:
     return f"top{100 * k:g}"
 
 
+# How many moves the share k of the riskiest moves is, and the prediction of the last of them
+def top_edge(p: np.ndarray, k: float) -> tuple[int, np.float32]:
+    m = max(1, int(round(k * len(p))))
+    return m, -np.partition(-p, m - 1)[m - 1]
+
+
 # Precision, recall and lift among the share k of the riskiest moves
 def top_share(y, p, k: float) -> dict:
     y = np.asarray(y, dtype=float)
     p = f32(p)
-    m = max(1, int(round(k * len(p))))
-    edge = -np.partition(-p, m - 1)[m - 1]
+    m, edge = top_edge(p, k)
     above = p > edge
     tie = p == edge
     # moves tied at the border count with the share of them that fits in
@@ -202,8 +212,7 @@ def operating_points(
     for k in top_shares:
         t = top_name(k)
         ts = top_share(yt, pt, k)
-        m_cnt = max(1, int(round(k * n)))
-        edge = float(-np.partition(-pt, m_cnt - 1)[m_cnt - 1])
+        m_cnt, edge = top_edge(pt, k)
         prec = float(ts[f"precision_{t}"])
         tp = prec * m_cnt
         fp = float(m_cnt) - tp
@@ -211,7 +220,7 @@ def operating_points(
         tn = total_neg - fp
         row = {
             "policy": f"top_{100 * k:g}pct",
-            "cutoff": edge,
+            "cutoff": float(edge),
             "flagged": float(m_cnt / n) if n else np.nan,
             "lift": float(ts[f"lift_{t}"]),
         }

@@ -53,11 +53,12 @@ LOWER_IS_BETTER = {"log_loss"}
 
 
 def resample(y: np.ndarray, games: np.ndarray, preds: dict[str, np.ndarray], n: int,
-             bins: int) -> tuple[dict, dict]:
+             bins: int = 5000) -> tuple[dict, dict]:
     """Log loss and PR-AUC of every run on all moves and on each of n resamples of whole games.
 
-    Returns (estimates, resampled): estimates[run][score] on all moves, resampled[run][score] one value per
-    resample. Every run gets the same resamples, in the same order.
+    bins: the most steps of the predictions for the PR-AUC of the resamples. Returns (estimates, resampled):
+    estimates[run][score] on all moves, resampled[run][score] one value per resample. Every run gets the same
+    resamples, in the same order.
     """
     codes, uniq = pd.factorize(games)
     g = len(uniq)

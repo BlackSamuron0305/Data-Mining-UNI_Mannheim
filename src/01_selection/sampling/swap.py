@@ -15,12 +15,17 @@ import numpy as np
 from src.config import SEED
 from .draw import TEST_FRAC
 
-TRIES = 32                   # spare games compared per proposal
-PATIENCE = 20_000            # proposals in a row without a better swap before the search stops
+# spare games compared per proposal
+TRIES = 32
+# proposals in a row without a better swap before the search stops
+PATIENCE = 20_000
 MAX_PROPOSALS = 1_500_000
-MOVE_WEIGHT = 0.1            # how much a changed share of moves counts against a changed blunder rate
-MIN_GAIN = 1e-9              # a swap must lower the loss by more than this
-SEEDS = {"train": 100, "test": 200}   # which random sequence of proposals, per part
+# how much a changed share of moves counts against a changed blunder rate
+MOVE_WEIGHT = 0.1
+# a swap must lower the loss by more than this
+MIN_GAIN = 1e-9
+# which random sequence of proposals, per part
+SEEDS = {"train": 100, "test": 200}
 
 
 def spare(pool, sel: np.ndarray, part: str) -> np.ndarray:
@@ -37,19 +42,22 @@ def balance_part(pool, sel: np.ndarray, ids: np.ndarray, part: str) -> tuple[np.
                    pool.buckets["share"].to_numpy(), SEEDS[part])
 
 
-def balance(sel, pool, groups, ent, rate, share, seed: int) -> tuple[np.ndarray, dict]:
-    """The games `sel` of a part with swaps from the spare games `pool`, and statistics of the search.
+def balance(sel, spare_ids, groups, ent, rate, share, seed: int) -> tuple[np.ndarray, dict]:
+    """The games `sel` of a part with swaps from the spare games `spare_ids`, and statistics of the search.
 
     groups: the group of every pool game; ent: their moves and blunders per bucket (Entries); rate and share: the
     month's blunder rate and share of the moves per bucket; seed: which random sequence of proposals."""
     rng = np.random.default_rng([SEED, 7, seed])
+    # the games as drawn, to count at the end how many of them were replaced
+    drawn = sel
     sel = sel.copy()
 
-    # the gaps between the training games and the month, per bucket
+    # the gaps between the part's games and the month, per bucket
     moves, blunders, _ = ent.totals(sel)
     month_rate = np.nan_to_num(rate)
     target_moves = share * moves.sum()
-    variance = month_rate * (1 - month_rate) * np.maximum(moves, 1) + 0.25    # + 0.25: never divide by zero
+    # + 0.25: never divide by zero
+    variance = month_rate * (1 - month_rate) * np.maximum(moves, 1) + 0.25
     move_weight = MOVE_WEIGHT / np.maximum(target_moves, 1)
     blunder_gap = blunders - month_rate * moves
     move_gap = moves - target_moves
@@ -57,15 +65,15 @@ def balance(sel, pool, groups, ent, rate, share, seed: int) -> tuple[np.ndarray,
              "loss_moves": float((move_gap ** 2 * move_weight).sum())}
     loss = start["loss_blunders"] + start["loss_moves"]
 
-    # where the training games of each group sit in `sel`, and the spare games of each group
+    # where the part's games of each group sit in `sel`, and the spare games of each group
     slots_by_group = {g: np.flatnonzero(groups[sel] == g) for g in np.unique(groups[sel])}
-    spare_by_group = {g: pool[groups[pool] == g] for g in slots_by_group}
+    spare_by_group = {g: spare_ids[groups[spare_ids] == g] for g in slots_by_group}
     group_list = np.array([g for g in slots_by_group if len(spare_by_group[g]) > 0])
-    group_prob = np.array([len(slots_by_group[g]) for g in group_list], dtype=float)   # groups by their size
+    # a group is proposed by its size
+    group_prob = np.array([len(slots_by_group[g]) for g in group_list], dtype=float)
     group_prob /= group_prob.sum()
 
     swaps, since_last, proposals = 0, 0, 0
-    swapped = np.zeros(len(sel), dtype=bool)
     while since_last < PATIENCE and proposals < MAX_PROPOSALS:
         proposals += 1
         group = group_list[rng.choice(len(group_list), p=group_prob)]
@@ -86,14 +94,15 @@ def balance(sel, pool, groups, ent, rate, share, seed: int) -> tuple[np.ndarray,
             loss, blunder_gap, move_gap = float(new_loss[best]), new_blunder_gap[best], new_move_gap[best]
             # the old game goes back to the spare games, so it may be chosen again later
             sel[slot], spare[candidates[best]] = spare[candidates[best]], sel[slot]
-            swapped[slot] = True
             swaps += 1
             since_last = 0
         else:
             since_last += 1
 
+    # the games that are not in the draw any more; a game swapped out and back in again does not count
+    replaced = int((~np.isin(sel, drawn)).sum())
     stats = {**start, "end_loss_blunders": float((blunder_gap ** 2 / variance).sum()),
              "end_loss_moves": float((move_gap ** 2 * move_weight).sum()), "proposals": proposals, "swaps": swaps,
-             "games_replaced": int(swapped.sum()), "max_abs_blunder_gap": float(np.abs(blunder_gap).max()),
+             "games_replaced": replaced, "max_abs_blunder_gap": float(np.abs(blunder_gap).max()),
              "moves_change": float((move_gap + target_moves).sum() / target_moves.sum() - 1)}
     return sel, stats

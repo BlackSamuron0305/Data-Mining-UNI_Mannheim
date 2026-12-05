@@ -29,8 +29,10 @@ DEFAULTS = {"C": 1.0, "variant": "linear", "n_knots": 5, "interaction_top": 8}
 SPACE = {"C": ("float", 1e-3, 1e2, True)}
 WIDE = {"n_knots": ("int", 5, 10, False), "interaction_top": ("int", 8, 10, False)}
 GRID = {"C": [0.01, 0.1, 1.0, 10.0]}
-RANK_MOVES = 50_000      # moves of the plain model that picks the numbers for the products
-PREDICT_BATCH = 100_000  # moves per prediction: the spline design has hundreds of columns
+# moves of the plain model that picks the numbers for the products
+RANK_MOVES = 50_000
+# moves per prediction: the spline design has hundreds of columns
+PREDICT_BATCH = 100_000
 
 
 def search_space(space="paper", options=None):
@@ -71,7 +73,8 @@ class LogisticFeatures(TransformerMixin, BaseEstimator):
             data = z[:, self.spline_indices_]
             knots = np.quantile(data, np.linspace(0, 1, self.n_knots), axis=0)
             for j in range(knots.shape[1]):
-                if np.any(np.diff(knots[:, j]) <= 0):      # repeated quantiles: evenly spaced knots instead
+                # repeated quantiles: evenly spaced knots instead
+                if np.any(np.diff(knots[:, j]) <= 0):
                     knots[:, j] = np.linspace(data[:, j].min(), data[:, j].max(), self.n_knots)
             self.splines_ = SplineTransformer(knots=knots, include_bias=False, extrapolation="constant").fit(data)
         if self.variant in ("interactions", "combined"):

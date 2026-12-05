@@ -11,9 +11,9 @@ import time
 import numpy as np
 import pandas as pd
 
-from src.config import CFG
+from src.config import CFG, KEYS, TARGET
 from src.common.buckets import SHRINK, elo_bin, shrunk
-from ..common import TARGET, columns, folds, load, save_run
+from ..common import columns, folds, load, save_run
 
 METHOD = "baseline"
 RULES = ["overall", "speed", "speed_elo", "eval_wp", "opp_erred"]
@@ -96,7 +96,7 @@ def main():
         table, by_parent = fit_rule(fit_df, rule)
         preds = {}
         for part, df in [("valid", valid), ("test", test)]:
-            preds[part] = df[["game_id", "ply", TARGET]].assign(p=predict(df, rule, table, by_parent, overall))
+            preds[part] = df[KEYS + [TARGET]].assign(p=predict(df, rule, table, by_parent, overall))
         settings = {"rule": rule, "features": "rule", "shrink": SHRINK, "max_train_games": args.max_games}
         d = save_run(METHOD, rule, settings, preds, t0, extra={"fit_rows": len(fit_df), "groups": len(table)})
         table.to_csv(d / "rates.csv", index=False)

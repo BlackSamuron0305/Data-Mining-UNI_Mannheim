@@ -72,11 +72,7 @@ def cat(xs: list, dt=np.int64) -> np.ndarray:
 
 
 def clean_text(text: str, rate: float) -> dict:
-    """Count the complete games in a piece of text and keep the pool games (a share `rate`, chosen by game id).
-
-    Returns the funnel and, per bucket of the month: moves, blunders, games (with a move in it); per group: games,
-    moves, blunders (group_*); the pool games (pool) and, for each pool game and bucket it has a move in, one entry:
-    the game's row in the pool (rows), the bucket, and its moves and blunders there (b_moves, b_blunders)."""
+    """Count the complete games in a piece of text and keep the pool games (a share `rate`, chosen by game id)."""
     funnel = Counter()
     # the month, per bucket: the bucket of every move and of every blunder, and the buckets of every game
     bucket_of_move, bucket_of_blunder, buckets_of_game = [], [], []
@@ -89,7 +85,8 @@ def clean_text(text: str, rate: float) -> dict:
         if game is None:
             continue
         buckets = move_buckets(game.speed, game.white_elo, game.black_elo, game.clk)
-        own_buckets, which = np.unique(buckets, return_inverse=True)     # which: the position of each move's bucket
+        # which: the position of each move's bucket in own_buckets
+        own_buckets, which = np.unique(buckets, return_inverse=True)
         bucket_of_move.append(buckets)
         bucket_of_blunder.append(buckets[game.blunder])
         buckets_of_game.append(own_buckets)
@@ -181,13 +178,17 @@ class Total:
             self.writer.close()
 
 
-# Clean the month (max_frames: only the first blocks, for a quick test)
-def run(pool: bool = True, max_frames: int | None = None) -> None:
-    rate = RATE if pool else 0.0
+# Clean the month
+def run(pool: bool = True) -> None:
     MONTH_DIR.mkdir(parents=True, exist_ok=True)
     POOL_DIR.mkdir(parents=True, exist_ok=True)
     (MONTH_DIR / "cleanup.json").unlink(missing_ok=True)
     setup_log(log_path(SELECTION_ROOT, f"cleanup_{MONTH_NAMES[MONTH]}"))
+    # only the month of src/settings.py keeps a pool: another month would overwrite it
+    if pool and MONTH != CFG["month"]:
+        log.info("%s is not the month of src/settings.py (%s): counts only, no pool", MONTH, CFG["month"])
+        pool = False
+    rate = RATE if pool else 0.0
     t0 = time.time()
     month = MonthFile(MONTH)
     log.info("%s: %.1f GB, %d processes, pool rate %.2f", month.location, month.size / 1e9, WORKERS, rate)
@@ -196,7 +197,7 @@ def run(pool: bool = True, max_frames: int | None = None) -> None:
     tail = b""
     done = 0
     with ProcessPoolExecutor(WORKERS) as workers:
-        for k, r in enumerate(workers.map(clean, month.frames(max_frames), buffersize=2 * WORKERS)):
+        for k, r in enumerate(workers.map(clean, month.frames(), buffersize=2 * WORKERS)):
             tot.add(clean_text((tail + r["head"]).decode("utf-8", "replace"), rate))
             tot.add(r)
             tail = r["tail"]
@@ -253,6 +254,6 @@ def write(tot: Total, month: MonthFile, rate: float, seconds: float) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--no-pool", action="store_true", help="only count, keep no pool")
+    ap.add_argument("--no-pool", action="store_true", help="only count, keep no pool (always for another month)")
     args = ap.parse_args()
     run(pool=not args.no_pool)

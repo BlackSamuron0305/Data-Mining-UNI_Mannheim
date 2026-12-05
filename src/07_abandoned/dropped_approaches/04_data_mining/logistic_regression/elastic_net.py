@@ -3,7 +3,8 @@ from sklearn.linear_model import LogisticRegression
 
 from src.config import SEED
 
-L1_RATIO = ("float", 0.0, 1.0, False)   # searched beside C with tune.py --space wide
+# searched beside C with tune.py --space wide
+L1_RATIO = ("float", 0.0, 1.0, False)
 
 
 def model(C=1.0, l1_ratio=0.0):

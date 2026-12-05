@@ -1,5 +1,5 @@
 """The figures that explain the results: paired differences (05_evaluation/figures.py) and the stopped trials in the
-tuning slices (tuning_plots.py)."""
+tuning slices (tuning/plots.py)."""
 import importlib
 
 import matplotlib
@@ -9,7 +9,7 @@ import pandas as pd
 matplotlib.use("Agg")
 
 figures = importlib.import_module("src.05_evaluation.figures")
-plots = importlib.import_module("src.04_data_mining.tuning_plots")
+plots = importlib.import_module("src.04_data_mining.tuning.plots")
 
 
 def test_figures_draw(tmp_path):
