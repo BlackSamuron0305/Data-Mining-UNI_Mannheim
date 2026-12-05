@@ -36,9 +36,8 @@ def is_number(s: pd.Series) -> bool:
 
 
 def mutual_information(x: pd.Series, y: np.ndarray) -> float:
-    """How much the column tells about blunders, in bits: the mutual information between the column, cut into up to
-    20 bins of equal size (a missing value is a bin of its own), and the target. Unlike a correlation it also sees
-    relations that are not a straight line, and it works for text columns too."""
+    """How much the column tells about blunders, in bits (mutual information): numbers are cut into up to 20 bins of
+    equal size, and a missing value is a bin of its own."""
     if not is_number(x) or x.nunique() <= BINS:
         codes = pd.factorize(x.astype(str))[0]
     else:

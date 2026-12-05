@@ -1,6 +1,6 @@
 """Dropped: random selection. Its test games missed the month's blunder rate in 8.6 % of the buckets (stratified: 0 %).
 
-Still drawn by src.pipeline, only as the yardstick of step 1's comparison (src/01_selection/comparison/compare.py).
+Drawn by src.pipeline, only as the yardstick of step 1's comparison (src/01_selection/comparison/compare.py).
 
 Usage:  uv run python -m src.07_abandoned.dropped_approaches.01_selection.random_sampling.select_random
 Output: data/01_selection/random/

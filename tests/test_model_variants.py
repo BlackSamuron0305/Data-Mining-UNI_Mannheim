@@ -1,4 +1,4 @@
-"""The variants of the Model Improvement Study that held, on small made-up games with a known signal."""
+"""The variants of Chapter 6 of the paper, on small made-up games with a known signal."""
 import importlib
 
 import numpy as np
@@ -11,7 +11,7 @@ lr = importlib.import_module("src.04_data_mining.logistic_regression.train")
 svm = importlib.import_module("src.04_data_mining.svm.train")
 nn = importlib.import_module("src.04_data_mining.neural_network.train")
 forest = importlib.import_module("src.04_data_mining.random_forest.train")
-tune = importlib.import_module("src.04_data_mining.tune")
+tune = importlib.import_module("src.04_data_mining.tuning.tune")
 
 COLS = ["a", "b"]
 

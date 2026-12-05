@@ -1,5 +1,5 @@
-"""The raw month: download it, or read it frame by frame from this computer or our server (data.raw_from in
-config.yaml). Used by download.py and the cleanup."""
+"""The raw month: download it (from Lichess, or our copy on our server for pull_raw_data.py) and read it frame by
+frame. Used by download.py, pull_raw_data.py and the cleanup."""
 from __future__ import annotations
 
 import hashlib
@@ -12,21 +12,21 @@ from compression import zstd
 from pathlib import Path
 
 from boto3.s3.transfer import TransferConfig
-from botocore.exceptions import BotoCoreError, ClientError
-from urllib3.exceptions import HTTPError
 
 from src.common.server import client
-from src.config import MONTH_NAMES, RAW_DIR, RAW_FROM, ROOT, env
+from src.config import MONTH_NAMES, RAW_DIR, ROOT, env
 
 log = logging.getLogger("storage")
-ZSTD_MAGIC = 0xFD2FB528         # the first 4 bytes of every zstd frame
-SKIPPABLE_MAGIC = 0x184D2A50    # ... of a frame without content (the last 4 bits may vary)
-MAX_FRAME = 1 << 28             # Lichess's frames have a few MB; a frame not complete after 256 MB means a damaged file
-RETRIES = 8
+# the first 4 bytes of every zstd frame, and of a frame without content (the last 4 bits may vary)
+ZSTD_MAGIC = 0xFD2FB528
+SKIPPABLE_MAGIC = 0x184D2A50
+# Lichess's frames have a few MB; a frame not complete after 256 MB means a damaged file
+MAX_FRAME = 1 << 28
 BUFFER = 8 << 20
 DOWNLOAD = TransferConfig(multipart_threshold=64 << 20, multipart_chunksize=64 << 20, max_concurrency=16)
 LICHESS_URL = "https://database.lichess.org/standard/"
-KEY = "lichess_db_standard_rated_{month}.pgn.zst"   # the name of a month's file, at Lichess and on our server
+# the name of a month's file, at Lichess and on our server
+KEY = "lichess_db_standard_rated_{month}.pgn.zst"
 SHA256_URL = LICHESS_URL + "sha256sums.txt"
 
 
@@ -93,12 +93,12 @@ def check_sha256(name: str, dst: Path) -> None:
         log.info("sha256 matches Lichess's")
 
 
-# Download a raw month: from Lichess, or from our server with data.raw_from: server
-def download(month: str) -> Path:
+# Download a raw month: from Lichess, or from our copy on our server (source="server", needs the keys in .env)
+def download(month: str, source: str = "lichess") -> Path:
     name = month_key(month)
     dst = local_dir(month) / name
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if RAW_FROM == "lichess":
+    if source == "lichess":
         if dst.is_file():
             log.info("%s is already there", dst)
             return dst
@@ -122,62 +122,17 @@ def download(month: str) -> Path:
     return dst
 
 
-# A file on our server, read from start to end; continues where it stopped if the connection drops
-class S3File(io.RawIOBase):
-
-    def __init__(self, key: str):
-        self.s3, self.bucket = client(connect_timeout=30, read_timeout=120)
-        self.endpoint = self.s3.meta.endpoint_url
-        self.key = key
-        self.size = self.s3.head_object(Bucket=self.bucket, Key=key)["ContentLength"]
-        self.pos = 0
-        self.body = None
-
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, buf) -> int:
-        if self.pos >= self.size:
-            return 0
-        for attempt in range(1, RETRIES + 1):
-            try:
-                if self.body is None:
-                    response = self.s3.get_object(Bucket=self.bucket, Key=self.key, Range=f"bytes={self.pos}-")
-                    self.body = response["Body"]
-                data = self.body.read(len(buf))
-                if not data:
-                    raise ConnectionError("the connection closed early")
-                buf[:len(data)] = data
-                self.pos += len(data)
-                return len(data)
-            except (BotoCoreError, ClientError, HTTPError, OSError) as err:
-                self.body = None
-                if attempt == RETRIES:
-                    raise
-                log.warning("download stopped at byte %s (%s); retry %d of %d", f"{self.pos:,}", err, attempt,
-                            RETRIES - 1)
-                time.sleep(min(2 ** attempt, 60))
-        return 0
-
-
-# A raw month (a file on this computer, else downloaded from Lichess or read from our server); frames() gives its
-# pieces in order
+# A raw month (a file on this computer, else downloaded from Lichess first); frames() gives its pieces in order
 class MonthFile:
 
     def __init__(self, month: str):
         local = local_file(month)
-        if local is None and RAW_FROM == "lichess":
+        if local is None:
             local = download(month)
-        if local is not None:
-            self.raw = io.FileIO(local, "rb")
-            self.key = local.name
-            self.size = local.stat().st_size
-            self.location = str(local)
-        else:
-            self.raw = S3File(month_key(month))
-            self.key = self.raw.key
-            self.size = self.raw.size
-            self.location = f"{self.raw.endpoint}/{self.raw.bucket}/{self.key}"
+        self.raw = io.FileIO(local, "rb")
+        self.key = local.name
+        self.size = local.stat().st_size
+        self.location = str(local)
         self.sha256 = None
 
     def frames(self, limit: int | None = None) -> Iterator[bytes]:
@@ -188,8 +143,9 @@ class MonthFile:
         chunks and cut off one whole frame at a time; zstd itself tells how long a frame is."""
         f = io.BufferedReader(self.raw, BUFFER)
         sha = hashlib.sha256()
-        data = bytearray()      # read, but not given out yet
-        pos = 0                 # where `data` starts in the file
+        # data: read, but not given out yet; pos: where `data` starts in the file
+        data = bytearray()
+        pos = 0
         count = 0
         while limit is None or count < limit:
             size = frame_size(data, pos)
@@ -214,7 +170,7 @@ class MonthFile:
 
 
 def is_skippable(data) -> bool:
-    """A frame without content (zstd allows such frames for metadata); there are none in Lichess's files so far."""
+    """A frame without content (zstd allows such frames for metadata); Lichess's files have none."""
     return int.from_bytes(data[:4], "little") & 0xFFFFFFF0 == SKIPPABLE_MAGIC
 
 

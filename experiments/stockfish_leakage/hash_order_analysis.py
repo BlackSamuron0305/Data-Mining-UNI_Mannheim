@@ -56,8 +56,16 @@ print("\n3. d = wp_rev - wp_fwd, the change the backward hash makes to the evalu
 for lab, g in df.groupby("blunder"):
     print(f"   blunder={lab}: n {len(g):,}, mean d {g['d'].mean():+.5f}, mean |d| {g['d'].abs().mean():.5f}, "
           f"share |d|>0.02 {(g['d'].abs() > 0.02).mean():.3f}")
-diff = lambda f: f.loc[f["blunder"], "d"].mean() - f.loc[~f["blunder"], "d"].mean()
-absdiff = lambda f: f.loc[f["blunder"], "d"].abs().mean() - f.loc[~f["blunder"], "d"].abs().mean()
+
+
+def diff(f):
+    return f.loc[f["blunder"], "d"].mean() - f.loc[~f["blunder"], "d"].mean()
+
+
+def absdiff(f):
+    return f.loc[f["blunder"], "d"].abs().mean() - f.loc[~f["blunder"], "d"].abs().mean()
+
+
 print(f"   mean d, blunders minus others: {diff(df):+.5f}, 95% interval {boot(diff, df).round(5)}")
 print(f"   mean |d|, blunders minus others: {absdiff(df):+.5f}, 95% interval {boot(absdiff, df).round(5)}")
 
@@ -70,9 +78,8 @@ df["fold"] = df["game_id"].map(fold)
 
 
 def feats(frame, name):
-    x = np.column_stack([frame[f"wp_{name}"], frame[f"wp_{name}"] ** 2,
-                         frame[f"opp_last_loss_{name}"].fillna(0), frame[f"opp_last_loss_{name}"].isna()])
-    return x
+    return np.column_stack([frame[f"wp_{name}"], frame[f"wp_{name}"] ** 2,
+                            frame[f"opp_last_loss_{name}"].fillna(0), frame[f"opp_last_loss_{name}"].isna()])
 
 
 use = df[df["wp_fwd"].notna() & df["wp_rev"].notna()]
@@ -85,8 +92,16 @@ for name in ("fwd", "rev"):
         p[te.to_numpy()] = m.predict_proba(feats(use[te], name))[:, 1]
     res[name] = p
     print(f"   {name}: log loss {log_loss(use['blunder'], p):.5f}")
-ll = lambda y, p: -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def ll(y, p):
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def mean_gain(f):
+    return f["gain"].mean()
+
+
 use = use.assign(gain=ll(use["blunder"].to_numpy(), res["fwd"]) - ll(use["blunder"].to_numpy(), res["rev"]))
-mean_gain = lambda f: f["gain"].mean()
 print(f"   log loss fwd - rev: {mean_gain(use):+.5f}, 95% interval {boot(mean_gain, use).round(5)} "
       "(positive: the backward evaluations predict the label better)")

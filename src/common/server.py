@@ -3,16 +3,19 @@
 Usage:  uv run python -m src.common.server list
         uv run python -m src.common.server download [<step>|<folder> ...]
         uv run python -m src.common.server upload <step>|<folder> ...
-        uv run python pull_data.py      everything on the server at once
+        uv run python pull_data_result.py   everything on the server at once, without the raw months
+        uv run python pull_raw_data.py      the raw months
 
 The server holds a copy of data/ (Data-Mining-Project/<month>/ in our bucket), steps 01_selection to 05_evaluation,
-without the work/ folders and the logs. A name may be a step or a folder inside it, e.g. 02_preprocessing/stockfish. `download` without a name takes
-the steps of data: in config.yaml. `upload` needs a key that may write.
+without the work/ folders and the logs. A name may be a step or a folder inside it, e.g. 02_preprocessing/stockfish.
+`upload` needs a key that may write.
 """
 import argparse
 import hashlib
 import json
+import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,7 +25,7 @@ from botocore import UNSIGNED
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from src.config import DATA, DOWNLOADED, MONTH, START_WITH, STATES, STEPS, STOCKFISH, STOCKFISH_DIR, s3_settings
+from src.config import DATA, MONTH, STEPS, STOCKFISH_DIR, s3_settings
 
 PROJECT = "Data-Mining-Project"
 MONTH_FOLDERS = {"2026-09": "September 2026", "2026-08": "August 2026"}
@@ -103,6 +106,7 @@ def local_files(prefix: str) -> dict[str, Path]:
 
 
 def upload(names: list[str]) -> None:
+    """Upload the named steps or folders; old files are deleted only after every upload, then manifest.json."""
     s3, bucket = client()
     man = manifest(s3, bucket)
     files = {}
@@ -110,17 +114,18 @@ def upload(names: list[str]) -> None:
         found = local_files(prefix)
         if not found:
             sys.exit(f"nothing of {prefix} on this computer: compute it first (src/pipeline.py)")
-        # a new upload of a folder replaces the old one
-        for name in [n for n in man["files"] if under(n, prefix) and n not in found]:
-            s3.delete_object(Bucket=bucket, Key=f"{folder()}/{name}")
-            del man["files"][name]
         files.update(found)
+    # a new upload of a folder replaces the old one: its files that are not on this computer any more go
+    old = [n for n in man["files"] if any(under(n, prefix) for prefix in names) and n not in files]
     total = sum(p.stat().st_size for p in files.values())
     print(f"uploading {len(files)} files, {total / 1e9:.2f} GB, to {bucket}/{folder()}/")
     for name, path in files.items():
         s3.upload_file(str(path), bucket, f"{folder()}/{name}", Config=UPLOAD)
         man["files"][name] = {"bytes": path.stat().st_size, "sha256": sha256(path)}
         print(f"  {name}: {path.stat().st_size / 1e6:.1f} MB")
+    for name in old:
+        s3.delete_object(Bucket=bucket, Key=f"{folder()}/{name}")
+        del man["files"][name]
     man["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     body = json.dumps(man, indent=2).encode()
     s3.put_object(Bucket=bucket, Key=f"{folder()}/manifest.json", Body=body, ContentLength=len(body))
@@ -143,8 +148,11 @@ def fetch(s3, bucket: str, man: dict, name: str) -> None:
 
 
 def download(names: list[str]) -> None:
+    """Download the named steps or folders. Every file gets the same time, so that src/pipeline.py sees the
+    downloaded steps as up to date."""
     s3, bucket = client()
     man = manifest(s3, bucket)
+    stamp = time.time()
     for prefix in names:
         found = [n for n in man["files"] if under(n, prefix)]
         if not found:
@@ -152,21 +160,18 @@ def download(names: list[str]) -> None:
         print(f"{prefix}: {len(found)} files, {sum(man['files'][n]['bytes'] for n in found) / 1e9:.2f} GB")
         for name in found:
             fetch(s3, bucket, man, name)
+            os.utime(DATA / name, (stamp, stamp))
         print(f"{prefix}: every file checked and in place")
 
 
 def from_server(name: str) -> bool:
-    """config.yaml takes this file from our server instead of computing it: its step is not computed here, or it is
-    a Stockfish result and data.stockfish is download."""
-    step = name.split("/")[0]
-    if START_WITH != "raw" and step in STEPS and STEPS.index(step) <= STATES.index(START_WITH) - 1:
-        return True
-    return STOCKFISH == "download" and under(name, rel(STOCKFISH_DIR))
+    """The Stockfish columns always come from our server: running the engine on every move takes about 250 core-hours."""
+    return under(name, rel(STOCKFISH_DIR))
 
 
 def ensure(path: Path, step: str) -> Path:
-    """The file at path. If it is missing and config.yaml takes it from our server (data:), it is downloaded first;
-    otherwise stop and name the step that makes it."""
+    """The file at path. If it is missing and comes from our server (from_server), it is downloaded first; otherwise
+    stop and name the step that makes it."""
     if path.exists():
         return path
     name = rel(path)
@@ -177,7 +182,7 @@ def ensure(path: Path, step: str) -> Path:
             print(f"{name} is missing: downloading it from our server")
             fetch(s3, bucket, man, name)
             return path
-    sys.exit(f"{name} is missing: run {step} first, or start later (data.start_with in config.yaml)")
+    sys.exit(f"{name} is missing: run {step} first, or download it (uv run python pull_data_result.py)")
 
 
 def main() -> None:
@@ -203,10 +208,9 @@ def main() -> None:
             ap.error(f"name what to upload: {', '.join(SHARED)} or a folder inside one")
         upload(args.names)
     else:
-        names = args.names or DOWNLOADED
-        if not names:
-            ap.error("data.start_with is raw, so nothing is downloaded: name a step or change config.yaml")
-        download(names)
+        if not args.names:
+            ap.error("name what to download, e.g. 03_transformation; everything: uv run python pull_data_result.py")
+        download(args.names)
 
 
 if __name__ == "__main__":

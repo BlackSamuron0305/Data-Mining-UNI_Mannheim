@@ -37,10 +37,13 @@ def parse_max_features(value):
     return float(value)
 
 
-GROW_STEP = 50           # trees added at a time with grow=True
+# trees added at a time with grow=True
+GROW_STEP = 50
 MAX_TREES = 1000
-WATCH_MOVES = 300_000    # held-out moves (whole games) that decide when a growing forest stops
-PRUNE_WARMUP = 100       # trees before the tuner may stop a forest
+# held-out moves (whole games) that decide when a growing forest stops
+WATCH_MOVES = 300_000
+# trees before the tuner may stop a forest
+PRUNE_WARMUP = 100
 
 
 def grown(m, x, y_fit, x_watch, y_watch, report=None, weights=None):

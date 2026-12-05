@@ -1,4 +1,4 @@
-"""Step 1.1: download the raw Lichess file of a month (about 30 GB), from Lichess or our server (data.raw_from).
+"""Step 1.1: download the raw Lichess file of a month (about 30 GB) from Lichess.
 August is only needed to compare its blunder probability with September's (comparison/months.py).
 
 Usage:  uv run python -m src.01_selection.raw.download [2026-09|2026-08]   (default: the month of src/settings.py)

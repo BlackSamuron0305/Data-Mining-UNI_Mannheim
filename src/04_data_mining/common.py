@@ -24,12 +24,14 @@ CATEGORICAL = encoding.CATEGORICAL
 scaler = encoding.scaler
 
 TUNING = CFG["tuning"]
-PREDICT_BATCH = 2_000_000    # moves per prediction call, to keep the memory down
+# moves per prediction call, to keep the memory down
+PREDICT_BATCH = 2_000_000
 
 # basic: three columns; context: every column of the table but the Stockfish columns; engine: every column
 FEATURE_SETS = ["basic", "context", "engine"]
 BASIC = ["speed", "mover_elo", "clock"]
-NOT_FEATURES = BOOKKEEPING + ["fold"]   # fold: the held-out training games (step 3)
+# fold: the held-out training games (step 3)
+NOT_FEATURES = BOOKKEEPING + ["fold"]
 
 # Feature groups for the ablation and the importance; "game" gets every column not named elsewhere.
 GROUPS = {
@@ -87,11 +89,6 @@ def groups_of(cols):
         if kept:
             out[group] = kept
     return out
-
-
-def is_valid_game(game_ids):
-    """True for the training games held out for validation (the same for every run, src/03_transformation/)."""
-    return encoding.is_valid_game(game_ids)
 
 
 def load(part, cols, max_games=None):
@@ -219,7 +216,8 @@ class Fitted:
 
     def predict(self, df):
         """Blunder probability of every move, in batches to keep the memory down."""
-        batch = getattr(self, "predict_batch", None) or PREDICT_BATCH   # getattr: runs saved before calibration
+        # getattr: a saved run may have no predict_batch or calibrator
+        batch = getattr(self, "predict_batch", None) or PREDICT_BATCH
         parts = []
         for start in range(0, len(df), batch):
             p = self.model.predict_proba(self.x(df.iloc[start:start + batch]))[:, 1]

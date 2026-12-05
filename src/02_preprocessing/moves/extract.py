@@ -49,9 +49,9 @@ HISTORY = ["own_last_spent", "own_spent_recent", "opp_last_spent", "own_last_los
 
 
 def running_mean(sums: list, counts: list, last: int | None = None) -> float:
-    """Mean of a player's values so far (or of the last `last` of them), missing values skipped. sums and counts are
-    running totals (sums[i]: the sum of the first i values), so the mean of the last k values is the total now minus
-    the total k moves ago, divided by the number of values in between."""
+    """Mean of a player's values so far (or of the last `last` of them), missing values skipped.
+
+    sums and counts are running totals: sums[i] is the sum of the first i values."""
     i = len(sums) - 1
     start = 0 if last is None else max(i - last, 0)
     n = counts[i] - counts[start]
@@ -62,15 +62,21 @@ class Player:
     """What one player has done so far in the game."""
 
     def __init__(self):
-        self.spent = []              # seconds spent on each of their moves
-        self.loss = []               # win probability lost by each move (NaN without an evaluation)
-        self.spent_sum = [0.0]       # running totals: spent_sum[i] is the time of the first i moves
+        # seconds spent on each of their moves
+        self.spent = []
+        # win probability lost by each move (NaN without an evaluation)
+        self.loss = []
+        # running totals: spent_sum[i] is the time of the first i moves
+        self.spent_sum = [0.0]
         self.spent_count = [0]
-        self.loss_sum = [0.0]        # ... the loss of the first i moves, a missing loss counted as 0
-        self.loss_count = [0]        # ... and how many of them have a loss
-        self.loss_max = np.nan       # the biggest loss so far
-        self.marks = {1: 0.0, 2: 0.0, 3: 0.0}   # inaccuracies (?!), mistakes (?), blunders (??) so far
-        self.last_error = None       # the number of their last move that was a mistake or a blunder
+        # loss_sum[i] is the loss of the first i moves (a missing loss counts as 0), loss_count[i] how many have one
+        self.loss_sum = [0.0]
+        self.loss_count = [0]
+        self.loss_max = np.nan
+        # inaccuracies (?!), mistakes (?), blunders (??) so far
+        self.marks = {1: 0.0, 2: 0.0, 3: 0.0}
+        # the number of their last move that was a mistake or a blunder
+        self.last_error = None
 
     def add(self, spent: float, loss: float, mark: int) -> None:
         """Remember one more move of this player."""
@@ -95,11 +101,11 @@ def last(values: list) -> float:
 def history(spent: np.ndarray, loss: np.ndarray, mark: np.ndarray) -> dict[str, np.ndarray]:
     """What the player to move ("own") and the opponent ("opp") did before every move, one value per ply.
 
-    A plain walk through the game: at every ply we first read off what both players have done so far and only then
-    add the ply to its player, so nothing of the move itself or of a later move can get in."""
+    Each ply is read off before it is added to its player, so the move itself never gets in."""
     n = len(mark)
     out = {name: np.full(n, np.nan) for name in HISTORY}
-    players = (Player(), Player())           # White, Black
+    # White, Black
+    players = (Player(), Player())
     for t in range(n):
         own, opp = players[t % 2], players[1 - t % 2]
         out["own_last_spent"][t] = last(own.spent)
@@ -281,7 +287,8 @@ def features_batch(texts: tuple[str, ...]) -> tuple[pd.DataFrame, int]:
 
 
 def run_part(part: str) -> dict:
-    src = ensure(SELECTION_DIR / f"{part}.pgn.zst", "the selection (python -m src.01_selection.sampling.select)")
+    src = ensure(SELECTION_DIR / f"{part}.pgn.zst",
+                 f"the selection (uv run python -m src.01_selection.sampling.select --run {SELECTION_DIR.name})")
     out = OUT_DIR / f"extracted_{part}.parquet"
     tmp = OUT_DIR / f"extracted_{part}.parquet.part"
     t0 = time.time()

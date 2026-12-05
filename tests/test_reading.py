@@ -40,7 +40,8 @@ def test_frames_with_a_limit(month_file):
     month_file(b"".join(zstd.compress(bytes([i]) * 100) for i in range(5)))
     month = storage.MonthFile("2026-09")
     assert len(list(month.frames(2))) == 2
-    assert month.sha256 is None                          # not the whole file read
+    # not the whole file read
+    assert month.sha256 is None
 
 
 def test_an_incomplete_file_is_refused(month_file):
@@ -59,10 +60,12 @@ def test_clean_text_counts_moves_and_blunders():
     text = lichess_game(6, site="g1", blunders=(1,)) + lichess_game(4, site="g2", title="BOT") + \
         lichess_game(10, site="g3", blunders=(4, 7))
     out = cleanup.clean_text(text, 1.0)
-    assert int(out["group_games"].sum()) == 2            # the bot game is not a complete case
+    # the bot game is not a complete case
+    assert int(out["group_games"].sum()) == 2
     assert int(out["moves"].sum()) == 16
     assert int(out["blunders"].sum()) == 3
-    assert [game[0] for game in out["pool"]] == ["g1", "g3"]     # rate 1.0: every game into the pool
+    # rate 1.0: every game into the pool
+    assert [game[0] for game in out["pool"]] == ["g1", "g3"]
     assert int(out["b_moves"].sum()) == 16 and int(out["b_blunders"].sum()) == 3
 
 

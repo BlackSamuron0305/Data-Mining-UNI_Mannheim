@@ -6,13 +6,13 @@ import sys
 import numpy as np
 import pandas as pd
 
-from src.config import CFG, MONTH_DIR, POOL_DIR
+from src.config import CFG, MONTH, MONTH_DIR, POOL_DIR
 from src.common.server import ensure
 from src.common.buckets import N_B, uniform
-from ..month.filters import same_filters
+from ..month.filters import cleanup_step, same_filters
 
 TEST_FRAC = CFG["selection"]["test_frac"]
-CLEANUP_STEP = "the cleanup (python -m src.01_selection.month.cleanup)"
+CLEANUP_STEP = cleanup_step(MONTH)
 
 
 class Entries:
@@ -34,8 +34,9 @@ class Entries:
 
     def find(self, ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """For the games in ids, every entry: the position of its game in ids, and its row."""
-        first = self.start[ids]                      # the first entry of every game
-        lengths = self.start[ids + 1] - first        # and how many it has
+        # the first entry of every game, and how many it has
+        first = self.start[ids]
+        lengths = self.start[ids + 1] - first
         game_pos = np.repeat(np.arange(len(ids)), lengths)
         # the rows first, first + 1, ... of every game, without a loop: number all entries 0, 1, 2, ... and shift
         # every game's run of numbers so that it starts at the game's first row
@@ -45,7 +46,8 @@ class Entries:
     def per_game(self, ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Moves and blunders per bucket, one row per game in ids."""
         game_pos, idx = self.find(ids)
-        cell = game_pos * N_B + self.buckets[idx]    # (game, bucket) as one number, to count with bincount
+        # (game, bucket) as one number, to count with bincount
+        cell = game_pos * N_B + self.buckets[idx]
         size = len(ids) * N_B
         moves = np.bincount(cell, weights=self.moves[idx], minlength=size).reshape(len(ids), N_B)
         blunders = np.bincount(cell, weights=self.blunders[idx], minlength=size).reshape(len(ids), N_B)

@@ -1,4 +1,4 @@
-"""Step 5: intervals and paired differences from resampling whole test games (bootstrap.py)."""
+"""Step 5: intervals and paired differences from resampling whole games (bootstrap.py)."""
 import importlib
 
 import numpy as np
@@ -10,7 +10,8 @@ from src.common.metrics import move_loss
 
 bootstrap = importlib.import_module("src.05_evaluation.bootstrap")
 
-N = 200          # resamples
+# resamples
+N = 200
 BINS = 5000
 
 
@@ -98,9 +99,22 @@ def test_pairing_is_narrower_than_two_separate_intervals(resampled):
     assert paired < separate
 
 
-def test_a_run_against_itself_differs_by_nothing(resampled):
-    _, _, _, est, res = resampled
-    twin = {"good": est["good"], "copy": est["good"]}
-    twin_res = {"good": res["good"], "copy": res["good"]}
-    diff = bootstrap.differences(twin, twin_res, "good")
+def test_a_run_against_its_copy_gets_the_same_resamples_and_differs_by_nothing(resampled):
+    y, games, preds, _, _ = resampled
+    est, res = bootstrap.resample(y, games, {"good": preds["good"], "copy": preds["good"].copy()}, 50, BINS)
+    for score in ("log_loss", "pr_auc"):
+        assert np.array_equal(res["good"][score], res["copy"][score])
+    diff = bootstrap.differences(est, res, "good")
     assert (diff[["difference", "lo", "hi", "share_better"]] == 0).all().all()
+
+
+def test_resamples_keep_the_moves_of_a_game_together():
+    """Every game holds the same moves: drawing whole games always gives the same scores, drawing single moves would
+    not (the share of blunders would change)."""
+    n_games, plies = 50, 10
+    y = np.tile(np.r_[1.0, np.zeros(plies - 1)], n_games)
+    p = np.tile(np.r_[0.3, 0.3, np.full(plies - 2, 0.1)], n_games)
+    games = np.repeat([f"g{i:02d}" for i in range(n_games)], plies)
+    est, res = bootstrap.resample(y, games, {"run": p}, 50)
+    for score in ("log_loss", "pr_auc"):
+        assert np.allclose(res["run"][score], est["run"][score])

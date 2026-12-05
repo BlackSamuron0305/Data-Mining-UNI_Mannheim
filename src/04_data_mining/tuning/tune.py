@@ -1,19 +1,13 @@
 """Hyperparameter search of a method on the held-out games, then a refit of the best settings as a normal run.
 
-Usage:  uv run python -m src.04_data_mining.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
+Usage:  uv run python -m src.04_data_mining.tuning.tune --method METHOD [--features context] [--sampler tpe|grid] [--trials N]
             [--objective log_loss] [--space paper|wide] [--fresh] [--tune-moves N] [--cv K]
             [--params-from SELECTION or RUN] [--fit-options JSON] [--device cpu|cuda] [--max-games N] [--name NAME]
 
-One fixed set of held-out games scores every trial; --cv K afterwards checks the best against the second-best
-settings on K folds. --params-from skips the search and refits the settings of the same run of another selection, or
-of a run of this one (random_forest/engine_wide) with --fit-options changing one setting: a variant of a kept run.
-
---space paper is the paper's search. --space wide also searches the method's WIDE settings (gradient boosting and
-random forest) and searches them more thoroughly: TPE models the settings together (multivariate), the first trials
-are the defaults and the method's <features>_tuned settings, and a trial that falls behind the median of the earlier
-ones at the same step is stopped, for a fit that reports its progress (the growing forest). Every search is kept in
-optuna.db in the run's folder, so a stopped search continues where it was; --fresh starts it again. --device cuda
-runs XGBoost on an NVIDIA GPU.
+--space wide also searches the method's WIDE settings (logistic regression, SVM, random forest, gradient boosting,
+network), starts from the defaults and the <features>_tuned settings, and stops weak trials early (forest trees,
+network and SVM epochs). --params-from refits saved settings without a search. Every search is kept in optuna.db in
+the run's folder, so a stopped search continues where it was; --fresh starts it again.
 """
 import argparse
 import importlib
@@ -27,8 +21,8 @@ import pandas as pd
 from src.config import RUNS_DIR, RUNS_ROOT, SEED
 from src.common.buckets import uniform
 from src.common.metrics import scores
-from .common import (FEATURE_SETS, TUNING, cap_moves, columns, folds, load, predictions, run_dir,
-                                 save_run, target)
+from ..common import (FEATURE_SETS, TUNING, cap_moves, columns, folds, load, predictions, run_dir, save_run,
+                      target)
 
 METHODS = ["naive_bayes", "logistic_regression", "decision_tree", "random_forest", "gradient_boosting", "xgboost",
            "neural_network", "svm"]
@@ -111,7 +105,7 @@ def starting_points(method, feature_set, name, space="paper", options=None):
 
 
 def study_name(method, space, sampler, objective):
-    """The name of a search in optuna.db (a wide search was called 'improved' when it ran)."""
+    """The name of a search in optuna.db: 'improved' for a wide search, 'paper' for the search of Table 6.1."""
     search = "improved" if space == "wide" else "paper"
     return f"{method}-{search}-{space}-{sampler}-{objective}"
 
@@ -205,6 +199,28 @@ def tune(method, fit_df, valid, cols, sampler, trials, objective, csv_path, stor
     best = dict(mod.DEFAULTS)
     best.update(study.best_trial.params)
     return best, table
+
+
+def saved_params(method, params):
+    """The saved settings of a run that the method's fit takes; other saved keys (all at their defaults, e.g.
+    XGBoost's gamma 0) are left out."""
+    takes = inspect.signature(method_module(method).fit).parameters
+    dropped = {k: v for k, v in params.items() if k not in takes}
+    if dropped:
+        print(f"{method}: saved settings the fit does not take, left out: {dropped}")
+    return {k: v for k, v in params.items() if k in takes}
+
+
+def tuned_settings(method, feature_set):
+    """The method's defaults updated with the settings of its <features>_tuned run (without the device), and where
+    they come from; only the defaults if that run does not exist."""
+    params = dict(method_module(method).DEFAULTS)
+    path = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
+    if not path.exists():
+        return params, "defaults"
+    params.update(saved_params(method, json.loads(path.read_text(encoding="utf-8"))["params"]))
+    params.pop("device", None)
+    return params, str(path.parent)
 
 
 def fit_options(method, device=None, overrides=None):
@@ -328,7 +344,7 @@ def main():
             run_folder = RUNS_DIR / args.params_from
         else:
             run_folder = RUNS_ROOT / args.params_from / args.method / name
-        best = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))["params"]
+        best = saved_params(args.method, json.loads((run_folder / "run.json").read_text(encoding="utf-8"))["params"])
         best.pop("device", None)
         table = pd.DataFrame()
         print(f"{args.method} on {args.features}: settings of {run_folder}: {best}")

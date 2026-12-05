@@ -1,6 +1,7 @@
-"""The changes that held, each tested against its reference by the change log's criterion (decide.py)."""
+"""Every change tested against its reference by the criterion of decide.py."""
 import importlib
 import json
+from pathlib import Path
 
 import matplotlib
 import numpy as np
@@ -8,7 +9,7 @@ import pandas as pd
 
 matplotlib.use("Agg")
 
-decide = importlib.import_module("src.04_data_mining.decide")
+decide = importlib.import_module("src.04_data_mining.analysis.decide")
 
 
 def iv(d, half):
@@ -59,19 +60,20 @@ def test_decide_reports_every_change_with_its_own_reference_and_the_missing_ones
     assert t.loc["search", "decision"] == "Keep" and t.loc["search", "pr_auc_lo"] > 0
     assert t.loc["stack", "reference"] in ("xgboost/engine_tuned", "gradient_boosting/engine_tuned")
     text = decide.markdown(table, missing)
-    assert "| search |" in text and "Not run yet: not run." in text
+    assert "| search |" in text and "Missing (not run or failed, see logs/): not run." in text
     assert len(decide.figure(table).axes) == 2
 
 
 def test_every_change_names_runs_the_batch_makes():
-    batch = open("run_improvements.sh", encoding="utf-8").read()
+    script = Path(__file__).resolve().parents[1] / "src" / "06_runs" / "run_improvements.sh"
+    batch = script.read_text(encoding="utf-8")
     for _, run, ref in decide.CHANGES:
         for r in (run, ref):
             if r == decide.BEST_SINGLE:
                 continue
             method, name = r.split("/")
             if method == "ensemble":
-                assert "src.04_data_mining.ensemble" in batch
+                assert "src.04_data_mining.ensemble.train" in batch
                 continue
             assert name.replace("{F}", "${F}") in batch, r
 

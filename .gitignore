@@ -13,6 +13,10 @@ dist/
 # keys of the Lichess storage (copy .env.example to .env)
 .env
 
+# the paper's Ilias build with the keys filled in, and the keys it reads
+submission/final_paper/keys.tex
+submission/final_paper/final_paper_ilias.*
+
 # job scripts for bwUniCluster (personal workspace paths)
 cluster/
 
@@ -36,3 +40,6 @@ data/*
 
 # university slide template
 submission/presentation/PPT_Vorlagen_WIM_16x9.zip
+
+# the Ilias upload: holds the paper with the server keys
+Team5_submission/

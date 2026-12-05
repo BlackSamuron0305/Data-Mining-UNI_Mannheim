@@ -1,16 +1,11 @@
-"""The changes of the Model Change Log that held, each tested against the paper's run of its method (the ensemble
-against its best member), by the criterion written before the run, on the held-out games.
+"""Every variant of Chapter 6 of the paper, each against its reference run on the held-out games.
 
-Usage:  uv run python -m src.04_data_mining.decide [--features engine] [--bootstrap 1000]
+Usage:  uv run python -m src.04_data_mining.analysis.decide [--features engine] [--bootstrap 1000]
 
-A change is kept if, on the held-out games, its paired difference against its reference favours it in log loss or in
-PR-AUC with a 95% interval that leaves out 0, and the other score is not clearly worse (its interval does not lie
-wholly on the worse side). Changes whose runs do not exist yet are listed as missing. The changes that failed this
-test are in src/07_abandoned/dropped_approaches/.
-
-Writes data/05_evaluation/<selection>/decisions.csv and decisions.md (a table to copy into the change log),
-figures/decisions (the intervals of every change) and methods_ranges.tex (the search ranges of every method, for the
-paper's methods table).
+The reference is the paper's tuned run of the method, the wider run for the downsampled forest and the best member
+for the ensemble. A change is kept if its 95% interval is wholly better in log loss or PR-AUC and not wholly worse
+in the other.
+Writes decisions.md, decisions.csv, figures/decisions and methods_ranges.tex into data/05_evaluation/<selection>/.
 """
 import argparse
 import importlib
@@ -23,14 +18,14 @@ import pandas as pd
 from src.config import KEYS, RUNS_DIR, TARGET, VALIDATION_DIR
 from src.common.metrics import move_loss
 from src.common.plot_style import INK, MUTED, PART_COLOR, WIDTH, save
-from .tune import METHODS, method_module, space_of
+from ..tuning.tune import METHODS, method_module, space_of
 
 bootstrap = importlib.import_module("src.05_evaluation.bootstrap")
 
-BOOTSTRAP_BINS = 5000
-BEST_SINGLE = "best single run"     # the ensemble's reference: the best run of its members by held-out log loss
+# the ensemble's reference: the best run of its members by held-out log loss
+BEST_SINGLE = "best single run"
 
-# change (as in the change log), the run it is about, its reference; {F} is the feature set
+# change, the run it is about, its reference; {F} is the feature set
 CHANGES = [
     ("Gradient boosting: wider settings", "gradient_boosting/{F}_wide", "gradient_boosting/{F}_tuned"),
     ("Random forest: wider settings, growing", "random_forest/{F}_wide", "random_forest/{F}_tuned"),
@@ -70,7 +65,7 @@ def best_single(members):
 
 
 def verdict(ll, ap):
-    """Keep or drop by the change log's criterion, from the log-loss and PR-AUC differences (run minus reference)
+    """Keep or drop, from the log-loss and PR-AUC differences (run minus reference)
     with their 95% intervals."""
     better = ll["hi"] < 0 or ap["lo"] > 0
     worse = ll["lo"] > 0 or ap["hi"] < 0
@@ -99,8 +94,7 @@ def decide(changes, n_boot):
         runs = list(dict.fromkeys(r for _, run, ref in pairs for r in (run, ref)))
         moves = held_out(runs)
         preds = {r: moves[r].to_numpy() for r in runs}
-        est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot,
-                                            BOOTSTRAP_BINS)
+        est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot)
         for change, run, ref in pairs:
             row = {"change": change, "run": run, "reference": ref, "moves": len(moves)}
             got = {}
@@ -108,14 +102,16 @@ def decide(changes, n_boot):
                 d = resampled[run][score] - resampled[ref][score]
                 lo, hi = np.nanpercentile(d, [2.5, 97.5])
                 got[score] = {"difference": est[run][score] - est[ref][score], "lo": lo, "hi": hi}
-                row[f"{score}_difference"], row[f"{score}_lo"], row[f"{score}_hi"] = got[score].values()
+                row[f"{score}_difference"] = got[score]["difference"]
+                row[f"{score}_lo"] = lo
+                row[f"{score}_hi"] = hi
             row["decision"] = verdict(got["log_loss"], got["pr_auc"])
             rows.append(row)
     return pd.DataFrame(rows), missing
 
 
 def markdown(table, missing):
-    """The decisions as a table for the change log."""
+    """The decisions as a markdown table."""
     lines = ["| Change | Run against reference | Log loss (95% interval) | PR-AUC (95% interval) | Decision |",
              "| --- | --- | --- | --- | --- |"]
     for r in table.itertuples():
@@ -123,7 +119,7 @@ def markdown(table, missing):
                      f"({r.log_loss_lo:+.4f} to {r.log_loss_hi:+.4f}) | {r.pr_auc_difference:+.4f} "
                      f"({r.pr_auc_lo:+.4f} to {r.pr_auc_hi:+.4f}) | {r.decision} |")
     if missing:
-        lines += ["", "Not run yet: " + "; ".join(missing) + "."]
+        lines += ["", "Missing (not run or failed, see logs/): " + "; ".join(missing) + "."]
     return "\n".join(lines) + "\n"
 
 

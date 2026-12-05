@@ -1,7 +1,7 @@
 """Figures of a hyperparameter search (tune.py): how the best score improved over the trials, which settings
 mattered, and the score against every setting.
 
-Usage:  uv run python -m src.04_data_mining.tuning_plots --run xgboost/engine_tuned [--run METHOD/NAME ...]
+Usage:  uv run python -m src.04_data_mining.tuning.plots --run xgboost/engine_tuned [--run METHOD/NAME ...]
 
 Reads tuning.csv of each run (and optuna.db, for the importances) and writes into the run's figures/ folder:
 tuning_history (the score of every trial and the best so far; stopped trials as marks at the bottom),
@@ -21,7 +21,7 @@ from matplotlib.ticker import NullFormatter
 from src.config import RUNS_DIR
 from src.common.plot_style import INK, MUTED, PART_COLOR, WIDTH, save
 
-tune = importlib.import_module("src.04_data_mining.tune")
+tune = importlib.import_module("src.04_data_mining.tuning.tune")
 
 COLOR = PART_COLOR["train"]
 
@@ -129,8 +129,10 @@ def draw(run):
         return run_dir, []
     table = pd.read_csv(run_dir / "tuning.csv")
     if "state" not in table:
-        # a search from before the states were kept: every row with a score is a finished trial
-        table["state"] = np.where(table.get("error", pd.Series(index=table.index)).isna(), "COMPLETE", "FAIL")
+        # a tuning.csv without states: every row without an error is a finished trial
+        table["state"] = "COMPLETE"
+        if "error" in table:
+            table.loc[table["error"].notna(), "state"] = "FAIL"
     objective, lower, tuning = objective_of(run_dir)
     folder = run_dir / "figures"
     made = []

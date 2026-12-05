@@ -14,11 +14,11 @@ import pandas as pd
 from src.config import MONTH, MONTH_DIR, MONTH_NAMES, SELECTION_ROOT, log_path, setup_log
 from src.common.server import ensure
 from src.common.buckets import SPEEDS, shrunk, time_order
-from .filters import same_filters
+from .filters import cleanup_step, same_filters
 from .intervals import add_rates
 
 log = logging.getLogger("blunder_rates")
-CLEANUP_STEP = "the cleanup (python -m src.01_selection.month.cleanup)"
+CLEANUP_STEP = cleanup_step(MONTH)
 
 
 # Blunder rate of every bucket, with the baseline rate

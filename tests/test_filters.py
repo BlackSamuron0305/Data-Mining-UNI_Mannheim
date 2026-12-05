@@ -112,3 +112,9 @@ def test_same_filters():
     assert filters.same_filters({"filters": dict(filters.FILTERS)})
     assert not filters.same_filters({"filters": {**filters.FILTERS, "min_plies": 20}})
     assert not filters.same_filters({})
+
+
+def test_cleanup_step_names_the_month():
+    assert "IE500_MONTH" not in filters.cleanup_step(filters.CFG["month"])
+    other = filters.cleanup_step("2026-08")
+    assert "IE500_MONTH=2026-08" in other and "--no-pool" in other

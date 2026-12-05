@@ -2,8 +2,10 @@
 
 The search itself stayed (tune.py --space wide); this is the XGBoost progress report only it used.
 """
-REPORT_EVERY = 50     # rounds between two reports to the tuner
-PRUNE_WARMUP = 300    # rounds before the tuner may stop a trial: slow learning rates start behind
+# rounds between two reports to the tuner
+REPORT_EVERY = 50
+# rounds before the tuner may stop a trial: slow learning rates start behind
+PRUNE_WARMUP = 300
 
 
 def reporter(report):

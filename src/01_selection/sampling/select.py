@@ -6,7 +6,7 @@
   stratified_balanced  the same draw and split, with the training games balanced as well; its test games are the
                        same as in the stratified run, so both runs are scored on the same games
 
-The random selection (every game the same chance) was dropped; it is in
+The random selection (every game the same chance), drawn only for the comparison, is in
 src/07_abandoned/dropped_approaches/01_selection/random_sampling/.
 
 Usage:  uv run python -m src.01_selection.sampling.select --run stratified|stratified_balanced   (after the cleanup)

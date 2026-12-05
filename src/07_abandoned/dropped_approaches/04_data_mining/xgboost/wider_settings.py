@@ -16,8 +16,9 @@ def model(learning_rate=0.1, max_depth=6, min_child_weight=10.0, reg_lambda=1.0,
     """The XGBoost model the wider fit() built; fitted and scored as in xgboost/train.py."""
     from xgboost import XGBClassifier
 
+    # level by level, only the depth limits the tree
     if grow_policy == "depthwise":
-        max_leaves = 0            # level by level, only the depth limits the tree
+        max_leaves = 0
     return XGBClassifier(n_estimators=max_rounds, learning_rate=learning_rate, max_depth=max_depth,
                          min_child_weight=min_child_weight, reg_lambda=reg_lambda, subsample=subsample,
                          colsample_bytree=colsample_bytree, gamma=gamma, max_delta_step=max_delta_step,

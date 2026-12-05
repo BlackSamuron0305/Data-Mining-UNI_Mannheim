@@ -7,15 +7,15 @@ import pytest
 
 from src.common.buckets import N_B
 
-sampling = importlib.import_module("src.01_selection.sampling.draw")
-split = entries = weights = sampling
+draw = importlib.import_module("src.01_selection.sampling.draw")
 swap = importlib.import_module("src.01_selection.sampling.swap")
 
 
 def test_allocate_is_proportional_and_exact():
-    counts = split.allocate(10, np.array([50, 30, 20]))
+    counts = draw.allocate(10, np.array([50, 30, 20]))
     assert counts.tolist() == [5, 3, 2]
-    counts = split.allocate(7, np.array([1, 1, 1]))           # largest remainder: 7 = 3 + 2 + 2
+    # largest remainder: 7 = 3 + 2 + 2
+    counts = draw.allocate(7, np.array([1, 1, 1]))
     assert counts.sum() == 7 and sorted(counts.tolist()) == [2, 2, 3]
 
 
@@ -23,7 +23,7 @@ def test_draw_stratified_takes_the_lowest_values_per_group():
     rng = np.random.default_rng(0)
     groups = np.repeat([0, 1, 2], [500, 300, 200])
     u = rng.random(len(groups))
-    sel = split.draw_stratified(u, groups, np.array([5000, 3000, 2000]), 100)
+    sel = draw.draw_stratified(u, groups, np.array([5000, 3000, 2000]), 100)
     assert np.bincount(groups[sel]).tolist() == [50, 30, 20]
     for g in range(3):
         rows = np.flatnonzero(groups == g)
@@ -32,13 +32,13 @@ def test_draw_stratified_takes_the_lowest_values_per_group():
 
 def test_draw_stratified_stops_if_the_pool_is_too_small():
     with pytest.raises(ValueError, match="pool_rate"):
-        split.draw_stratified(np.linspace(0, 1, 10), np.zeros(10, dtype=int), np.array([100]), 20)
+        draw.draw_stratified(np.linspace(0, 1, 10), np.zeros(10, dtype=int), np.array([100]), 20)
 
 
 def test_test_part_is_a_fifth_of_every_group():
     rng = np.random.default_rng(1)
     groups = np.repeat([0, 1], [100, 41])
-    test = split.test_part(groups, rng.random(len(groups)))
+    test = draw.test_part(groups, rng.random(len(groups)))
     assert int(test[groups == 0].sum()) == 20
     assert int(test[groups == 1].sum()) == round(0.2 * 41)
 
@@ -46,7 +46,7 @@ def test_test_part_is_a_fifth_of_every_group():
 def test_test_part_is_the_same_every_time():
     groups = np.repeat([0, 1], [50, 50])
     v = np.linspace(0, 1, 100)
-    assert np.array_equal(split.test_part(groups, v), split.test_part(groups, v))
+    assert np.array_equal(draw.test_part(groups, v), draw.test_part(groups, v))
 
 
 def random_entries(n_games=60, seed=2):
@@ -60,7 +60,7 @@ def random_entries(n_games=60, seed=2):
             bks.append(bucket)
             moves.append(m)
             blunders.append(int(rng.binomial(m, 0.06)))
-    return entries.Entries(n_games, np.array(rows), np.array(bks), np.array(moves), np.array(blunders))
+    return draw.Entries(n_games, np.array(rows), np.array(bks), np.array(moves), np.array(blunders))
 
 
 def brute_force(ent, ids):
@@ -92,12 +92,12 @@ def test_entries_per_game_match_a_plain_loop():
 
 def test_entries_need_rows_in_order():
     with pytest.raises(ValueError):
-        entries.Entries(2, np.array([1, 0]), np.array([0, 1]), np.array([1, 1]), np.array([0, 0]))
+        draw.Entries(2, np.array([1, 0]), np.array([0, 1]), np.array([1, 1]), np.array([0, 0]))
 
 
 def test_weights_are_the_inverse_chance():
     games = pd.DataFrame({"group": [0, 0, 1], "split": ["train", "test", "train"]})
-    out = weights.chance_by_group(games, pd.Series([100, 10], index=[0, 1]))
+    out = draw.chance_by_group(games, pd.Series([100, 10], index=[0, 1]))
     assert out["prob"].tolist() == [0.02, 0.02, 0.1]
     assert out["weight"].tolist() == [50.0, 50.0, 10.0]
 
@@ -116,8 +116,24 @@ def test_balance_swaps_within_groups_and_lowers_the_gap():
     assert set(new) - set(sel) <= set(spare)
     assert len(set(new)) == len(new)
     assert stats["end_loss_blunders"] + stats["end_loss_moves"] <= stats["loss_blunders"] + stats["loss_moves"]
+    assert stats["games_replaced"] == len(set(new) - set(sel))
     again, _ = swap.balance(sel, spare, groups, ent, rate, share, 0)
     assert np.array_equal(new, again)
+
+
+def test_a_game_swapped_out_and_back_in_is_not_counted(monkeypatch):
+    monkeypatch.setattr(swap, "PATIENCE", 200)
+    # three games of one group, 10 moves each in bucket 0, with 2, 0 and 5 blunders; the month's rate is 10%
+    ent = draw.Entries(3, np.array([0, 1, 2]), np.zeros(3, dtype=int), np.full(3, 10), np.array([2, 0, 5]))
+    rate = np.zeros(N_B)
+    rate[0] = 0.1
+    share = np.zeros(N_B)
+    share[0] = 1.0
+    new, stats = swap.balance(np.array([0, 2]), np.array([1]), np.zeros(3, dtype=int), ent, rate, share, 0)
+    # game 0 is swapped out for game 1, then back in for game 2: two swaps, but only one game is new
+    assert stats["swaps"] == 2
+    assert sorted(new.tolist()) == [0, 1]
+    assert stats["games_replaced"] == 1
 
 
 class FakePool:
@@ -140,18 +156,20 @@ def test_spare_games_of_the_two_parts_never_overlap():
     for_test, for_train = swap.spare(pool, sel, "test"), swap.spare(pool, sel, "train")
     assert not set(for_test) & set(for_train)
     assert set(for_test) | set(for_train) == set(range(300)) - set(sel)
-    assert (pool.v[for_test] < split.TEST_FRAC).all() and (pool.v[for_train] >= split.TEST_FRAC).all()
+    assert (pool.v[for_test] < draw.TEST_FRAC).all() and (pool.v[for_train] >= draw.TEST_FRAC).all()
 
 
-def test_both_runs_get_the_same_balanced_test_part(monkeypatch):
+def test_balanced_test_part_is_the_same_every_time(monkeypatch):
     monkeypatch.setattr(swap, "PATIENCE", 2000)
     pool = FakePool()
     sel = np.arange(0, 300, 2)
-    is_test = split.test_part(pool.group[sel], pool.v[sel])
-    test_a, stats = swap.balance_part(pool, sel, sel[is_test], "test")        # the stratified run
-    test_b, _ = swap.balance_part(pool, sel, sel[is_test], "test")            # the balanced run
+    is_test = draw.test_part(pool.group[sel], pool.v[sel])
+    # both runs balance the same test games, so they must get the same test part
+    test_a, stats = swap.balance_part(pool, sel, sel[is_test], "test")
+    test_b, _ = swap.balance_part(pool, sel, sel[is_test], "test")
     assert np.array_equal(test_a, test_b)
     assert np.bincount(pool.group[test_a]).tolist() == np.bincount(pool.group[sel[is_test]]).tolist()
     assert stats["end_loss_blunders"] + stats["end_loss_moves"] <= stats["loss_blunders"] + stats["loss_moves"]
     train, _ = swap.balance_part(pool, sel, sel[~is_test], "train")
-    assert not set(train) & set(test_a)                                     # the parts never share a game
+    # the parts never share a game
+    assert not set(train) & set(test_a)

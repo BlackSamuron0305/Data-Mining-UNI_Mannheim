@@ -24,4 +24,5 @@ def test_months_compares_the_base_rates(tmp_path, monkeypatch):
     assert (table["rate_lo"] <= table["rate"]).all() and (table["rate"] <= table["rate_hi"]).all()
     summary = (tmp_path / "months" / "months.md").read_text()
     assert "September 2026" in summary and "August 2026" in summary
-    assert "| all | 5.25 |" in summary and "| +0.65 |" in summary             # August: 295 / 5000 = 5.90%
+    # August: 295 / 5000 = 5.90%
+    assert "| all | 5.25 |" in summary and "| +0.65 |" in summary

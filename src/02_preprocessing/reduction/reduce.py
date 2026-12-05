@@ -79,10 +79,8 @@ def evidence(col: str, info: pd.Series, corr: pd.DataFrame | None, exclude) -> s
 
 def decide(inspection_dir, domain: dict, keep: dict, candidates=None, notes: dict | None = None,
            only=None) -> pd.DataFrame:
-    """The columns to remove, one row each: the rule, its basis (domain knowledge or inspection) and the reason with
-    the measured numbers. candidates: the columns the rules may remove (None: all but those in keep); notes: a few
-    words of domain knowledge added to the reason of a column the rules remove; only: look at these columns alone
-    (None: all)."""
+    """The columns to remove, one row each, with the rule, its basis and the reason. The rules may remove only the
+    candidates (None: all not in keep); notes are added to the reasons; only: the columns to look at (None: all)."""
     columns = pd.read_csv(inspection_dir / "columns.csv").set_index("column")
     pairs = pd.read_csv(inspection_dir / "pairs.csv")
     corr_path = inspection_dir / "correlation.csv"
@@ -140,12 +138,12 @@ def decisions() -> pd.DataFrame:
     stockfish = [c for c in names if c.startswith(STOCKFISH_PREFIX)]
     plain = [c for c in names if c not in stockfish]
     without = decide(INSPECTION, DOMAIN, KEEP, notes=NOTES, only=plain).set_index("column")
-    domain = {c: f"as without Stockfish: {r}" for c, r in without["reason"].items()} | DOMAIN_STOCKFISH
+    # the second round sees the first round's columns as already removed; their rows are then copied from the first
+    domain = dict.fromkeys(without.index, "removed in the first round") | DOMAIN_STOCKFISH
     removed = decide(INSPECTION, domain, KEEP, candidates=stockfish)
     same = removed["column"].isin(without.index)
-    for field in ("rule", "basis"):
+    for field in ("rule", "basis", "reason"):
         removed.loc[same, field] = removed.loc[same, "column"].map(without[field])
-    removed.loc[same, "reason"] = removed.loc[same, "column"].map(without["reason"])
     return removed
 
 
