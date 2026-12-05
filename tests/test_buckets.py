@@ -6,8 +6,10 @@ from src.common import buckets as b
 
 def test_sizes():
     assert b.SPEEDS == ["bullet", "blitz", "rapid", "classical"]
-    assert b.N_E == 7                                   # below 750, 750-1000, ..., 2000 and above
-    assert b.N_W.tolist() == [5, 11, 31, 61]            # 30 s steps up to 2, 5, 15 and 30 minutes, last one open
+    # Elo bands: below 750, 750-1000, ..., 2000 and above
+    assert b.N_E == 7
+    # time left: 30 s steps up to 2, 5, 15 and 30 minutes, the last one open
+    assert b.N_W.tolist() == [5, 11, 31, 61]
     assert b.N_B == 756
     assert b.N_G == 28
 
@@ -33,7 +35,8 @@ def test_long_time_left_goes_into_the_last_step():
 
 
 def test_group_is_speed_and_mean_elo():
-    assert b.game_group("rapid", 1400, 1700) == 2 * b.N_E + 4          # mean 1550: 1500-1750
+    # mean 1550: the band 1500-1750
+    assert b.game_group("rapid", 1400, 1700) == 2 * b.N_E + 4
     assert b.game_group("bullet", 600, 700) == 0
 
 

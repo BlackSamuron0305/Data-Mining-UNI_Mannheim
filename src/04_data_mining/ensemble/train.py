@@ -1,13 +1,14 @@
-"""Ensemble of finished runs (Classification 1: ensembles vote): their blunder probabilities combined on the log-odds
+"""Ensemble of finished runs: their blunder probabilities combined on the log-odds
 scale, saved as a run of its own that validate.py scores like any other.
 
-Usage:  uv run python -m src.04_data_mining.ensemble [--runs xgboost/engine_tuned neural_network/engine_tuned ...]
+Usage:  uv run python -m src.04_data_mining.ensemble.train [--runs xgboost/engine_tuned neural_network/engine_tuned ...]
             [--name NAME]
 
 Without --runs it takes the best run (lowest held-out log loss) of each of xgboost, gradient_boosting,
 neural_network and random_forest that exist. A logistic regression on the held-out games weighs the members (stacking):
 the weights for the test games come from all held-out games, while each held-out game gets weights fitted on the
-other folds, so that its own score is not flattered. Only the moves that every member predicted are kept.
+other folds, so that its own score is not flattered. Only the moves that every member predicted are kept. The members
+were tuned and stopped on the same held-out games as the stacker, so its held-out gain is slightly optimistic.
 """
 import argparse
 import json
@@ -20,7 +21,7 @@ from sklearn.linear_model import LogisticRegression
 from src.config import KEYS, RUNS_DIR, TARGET
 from src.common.buckets import uniform
 from src.common.metrics import EPS, move_loss
-from .common import save_run
+from ..common import save_run
 
 METHOD = "ensemble"
 DEFAULT_METHODS = ["xgboost", "gradient_boosting", "neural_network", "random_forest"]
@@ -37,6 +38,7 @@ def best_runs(methods=DEFAULT_METHODS):
     out = []
     for method in methods:
         best, best_loss = None, None
+        # chosen by held-out log loss among every run of the folder
         for path in sorted((RUNS_DIR / method).glob("*/predictions_valid.parquet")):
             df = pd.read_parquet(path, columns=[TARGET, "p"])
             loss = float(move_loss(df[TARGET], df["p"]).mean())

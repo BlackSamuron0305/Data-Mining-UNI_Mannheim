@@ -9,6 +9,6 @@ def isotonic(scores, y):
     """A step function from the model's scores (probabilities, or the SVM's margins) to blunder rates."""
     return IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(scores, y)
 
-# naive_bayes:   fitted = common.calibrate(fitted, train, cal)
+# naive_bayes:   fitted = common.calibrate(fitted, cal_df)
 # svm:           p = isotonic(margins_cal, y_cal).predict(margins)   instead of the Platt sigmoid
-# random_forest: fitted = common.calibrate(fitted, part, cal), cal = games outside the refit's 5M moves
+# random_forest: fitted = common.calibrate(fitted, cal_df), cal_df = games outside the refit's 5M moves

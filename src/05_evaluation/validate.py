@@ -27,7 +27,6 @@ from . import bootstrap, errors, figures, report_assets
 from .groups import DIMENSIONS, SOURCE, aligned, bands, positions
 
 EV = CFG["evaluation"]
-BOOTSTRAP_BINS = 5000        # steps of the predictions for the PR-AUC of the resamples
 PARTS = ("valid", "test")
 K = EV["top_share"]
 TOP = top_name(K)
@@ -50,7 +49,8 @@ def find_runs(runs_dir: Path | None = None, label: str = "") -> dict[str, dict]:
 
 
 def test_games(selection_dir: Path) -> set[str]:
-    path = ensure(selection_dir / "games.csv", "the selection (python -m src.01_selection.sampling.select)")
+    step = f"the selection (uv run python -m src.01_selection.sampling.select --run {selection_dir.name})"
+    path = ensure(selection_dir / "games.csv", step)
     g = pd.read_csv(path, usecols=["game_id", "split"])
     return set(g.loc[g["split"] == "test", "game_id"])
 
@@ -113,11 +113,13 @@ def cutoffs(runs: dict) -> tuple[dict[str, float], dict[str, float]]:
 
 
 def chosen(valid_loss: pd.Series, base: str | None, n: int) -> list[str]:
-    """The baseline and the best run of every method by valid log loss, the best n methods."""
+    """The baseline and the best run of every method by valid log loss, the best n methods (no ablation runs)."""
     rest = valid_loss.drop(base, errors="ignore")
     best_of_method = {}
     for run, loss in rest.items():
         method = run.rsplit("/", 1)[0]
+        if method == "ablation":
+            continue
         if method not in best_of_method or loss < rest[best_of_method[method]]:
             best_of_method[method] = run
     best_runs = [best_of_method[m] for m in sorted(best_of_method)]
@@ -251,8 +253,8 @@ def main() -> None:
                     "(default: the lowest valid log loss)")
     ap.add_argument("--reference", metavar="RUN", help="the run every other run is compared with in pairs, e.g. "
                     "xgboost/engine_tuned (default: the best run)")
-    ap.add_argument("--bootstrap", type=int, metavar="N", help=f"resamples of the test games for the intervals "
-                    f"(default {EV['bootstrap']}; 0 = none)")
+    ap.add_argument("--bootstrap", type=int, metavar="N", help=f"resamples of the held-out and test games for the "
+                    f"intervals and paired differences (default {EV['bootstrap']}; 0 = none)")
     args = ap.parse_args()
     run(args.others, args.best, args.bootstrap, args.reference)
 
@@ -303,7 +305,12 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
     if len(vc):
         valid_loss = vc.set_index("run")["log_loss"]
     else:
-        valid_loss = pd.Series(own_valid_loss)
+        # --with: the other selections have other held-out games, so choose among this selection's runs only
+        mine = {}
+        for r, loss in own_valid_loss.items():
+            if ":" not in r:
+                mine[r] = loss
+        valid_loss = pd.Series(mine)
     drawn = chosen(valid_loss, base, EV["plot_runs"])
     by_flag = best is not None
     if best is None:
@@ -320,8 +327,7 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
             preds = {}
             for r in runs:
                 preds[r] = moves[r].to_numpy()
-            est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot,
-                                                BOOTSTRAP_BINS)
+            est, resampled = bootstrap.resample(moves[TARGET].to_numpy(), moves["game_id"].to_numpy(), preds, n_boot)
             if part == "test":
                 iv = bootstrap.interval_rows(est, resampled, base)
                 iv.to_csv(out_dir / "intervals.csv", index=False)
@@ -372,7 +378,7 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
         best_t[TARGET].to_numpy(), best_t["p"].to_numpy(), cut_f1_best, cut_f05_best, best_op_df, out_dir / "figures"
     )
     figs.append("operating_points_metrics")
-    if others and figures.stratified_vs_balanced(res, iv, out_dir / "figures", other_label=others[0]):
+    if others and figures.stratified_vs_balanced(res, iv, out_dir / "figures", SELECTION, others[0]):
         figs.append("stratified_vs_balanced")
     for tree_cand in (
         RUNS_DIR / "decision_tree" / "engine_rules" / "model.joblib",
@@ -385,8 +391,10 @@ def run(others: list[str] | None = None, best: str | None = None, n_boot: int | 
             break
     if figures.error_profile(out_dir / "errors" / "by_subgroup.csv", out_dir / "errors" / "cells.csv", out_dir / "figures"):
         figs.append("error_profile")
+    if figures.error_profile_paper(out_dir / "errors" / "cells.csv", out_dir / "figures"):
+        figs.append("error_profile_paper")
 
-    tables = report_assets.export(res, iv, best_op_df, out_dir, runs_dir=RUNS_DIR, others=others)
+    tables = report_assets.export(res, iv, best_op_df, out_dir)
 
     lines = ["# Validation of every run", "",
              f"Baseline: {base or 'none (train bucket_rate first)'}. Scores on the moves that every run predicted "

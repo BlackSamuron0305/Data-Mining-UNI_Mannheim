@@ -6,14 +6,16 @@ are off by that much there: a monthly bias.
 Usage:  uv run python -m src.01_selection.comparison.months   (after month/rates.py of both months)
 Output: data/01_selection/comparison/months.csv, months.md; figures from month/rates_plots.ipynb
 """
+import logging
 import sys
 
 import pandas as pd
 
-from src.config import CFG, COMPARISON_DIR, MONTH_NAMES, SELECTION_ROOT
+from src.config import CFG, COMPARISON_DIR, MONTH_NAMES, SELECTION_ROOT, log_path, setup_log
 from src.common.buckets import SPEEDS
 from ..month.intervals import add_rates
 
+log = logging.getLogger("months")
 OUT_DIR = COMPARISON_DIR
 MONTHS = [CFG["month"], CFG["compare_month"]]
 
@@ -37,6 +39,7 @@ def month_table(month: str) -> pd.DataFrame:
 
 
 def run() -> None:
+    setup_log(log_path(SELECTION_ROOT, "months"))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     table = pd.concat([month_table(m) for m in MONTHS], ignore_index=True)
     table.to_csv(OUT_DIR / "months.csv", index=False)
@@ -57,7 +60,7 @@ def run() -> None:
     lines += ["", "The intervals treat every move as independent, so they are narrower than they should be; the "
               "difference between the months is what matters."]
     (OUT_DIR / "months.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    log.info("blunder probability by month:\n%s", "\n".join(lines))
 
 
 if __name__ == "__main__":

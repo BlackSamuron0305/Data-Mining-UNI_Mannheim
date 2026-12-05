@@ -13,6 +13,7 @@ network's probabilities to their blunder rates there.
 """
 import argparse
 import copy
+import importlib
 
 import numpy as np
 import pandas as pd
@@ -214,4 +215,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # through the package, so the saved SeedAverage and as_float32 can be loaded by other scripts
+    importlib.import_module("src.04_data_mining.neural_network.train").main()

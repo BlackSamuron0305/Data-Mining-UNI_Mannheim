@@ -1,18 +1,14 @@
-"""Learning curves: how a method's scores change with the number of fitting moves (Classification 2 and Regression:
-if the held-out score still improves at the largest size, more data helps; if the fitting and held-out scores stay
-apart, the model overfits; if both are poor and close, it is too simple).
+"""Learning curves: how a method's scores change with the number of fitting moves.
 
-Usage:  uv run python -m src.04_data_mining.learning_curves --method xgboost [--features engine]
+Usage:  uv run python -m src.04_data_mining.analysis.learning_curves --method xgboost [--features engine]
             [--sizes 0.25 0.5 1 2 5 all] [--device cpu|cuda] [--max-games N]
-        uv run python -m src.04_data_mining.learning_curves --plot        # one figure of every curve made so far
+        uv run python -m src.04_data_mining.analysis.learning_curves --plot
 
-Every size is a subset of whole fitting games, and every smaller subset lies inside the larger ones. The settings are
-those of the method's <features>_tuned run, else its defaults. Each size is scored on all held-out games and on up to
-1M of its own fitting moves. Writes data/04_data_mining/<selection>/learning_curves/<method>_<features>.csv and
-figures/; no run.json, so validate.py does not take the fits for runs.
+Each size is a share of whole fitting games, fitted with the settings of the <features>_tuned run, and scored on the
+held-out games and on its own fitting moves. --plot draws one figure of every curve made so far. Writes
+data/04_data_mining/<selection>/learning_curves/; no run.json, so validate.py does not take the fits for runs.
 """
 import argparse
-import json
 import time
 
 import matplotlib.pyplot as plt
@@ -22,24 +18,13 @@ from matplotlib.ticker import NullFormatter
 from src.config import RUNS_DIR
 from src.common.metrics import scores
 from src.common.plot_style import INK, PART_COLOR, WIDTH, save
-from .common import FEATURE_SETS, cap_moves, columns, folds, load, target
-from .tune import METHODS, fit_options, method_module
+from ..common import FEATURE_SETS, cap_moves, columns, folds, load, target
+from ..tuning.tune import METHODS, fit_options, method_module, tuned_settings
 
 OUT = RUNS_DIR / "learning_curves"
-SIZES = ["0.25", "0.5", "1", "2", "5", "all"]   # millions of fitting moves
+# millions of fitting moves
+SIZES = ["0.25", "0.5", "1", "2", "5", "all"]
 SCORE_FIT_MOVES = 1_000_000
-
-
-def settings_of(method, feature_set):
-    """The settings of the method's <features>_tuned run, else its defaults, and where they come from."""
-    mod = method_module(method)
-    params = dict(mod.DEFAULTS)
-    path = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
-    if path.exists():
-        params.update(json.loads(path.read_text(encoding="utf-8"))["params"])
-        params.pop("device", None)
-        return params, str(path.parent)
-    return params, "defaults"
 
 
 def move_counts(sizes, available):
@@ -134,7 +119,7 @@ def main():
         ap.error("--method is needed unless --plot")
 
     mod = method_module(args.method)
-    params, source = settings_of(args.method, args.features)
+    params, source = tuned_settings(args.method, args.features)
     options = fit_options(args.method, args.device)
     cols = columns(args.features)
     fit_df, valid = folds(load("train", args.features, args.max_games))

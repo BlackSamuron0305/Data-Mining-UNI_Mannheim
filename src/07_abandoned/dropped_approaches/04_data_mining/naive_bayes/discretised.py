@@ -6,19 +6,21 @@ from sklearn.preprocessing import KBinsDiscretizer, OrdinalEncoder
 
 from src.config import SEED
 
-N_BINS = ("int", 10, 30, False)        # searched with ALPHA, the Laplace smoothing
+# searched with ALPHA, the Laplace smoothing
+N_BINS = ("int", 10, 30, False)
 ALPHA = ("float", 1e-2, 10.0, True)
 
 
 class Bins:
     """One code per feature: missing 0, unknown 1, then the quantile bin (numbers) or the category (categories)."""
 
-    def __init__(self, n_bins=20):
+    def __init__(self, n_bins=20, categorical=()):
         self.n_bins = n_bins
+        self.categorical = categorical
 
-    def fit(self, x, categorical):
+    def fit(self, x, y=None):
         self.cols = list(x.columns)
-        self.cat_cols = [c for c in x if c in categorical]
+        self.cat_cols = [c for c in x if c in self.categorical]
         self.binners = {}
         self.min_categories = np.zeros(len(self.cols), dtype=np.int64)
         for i, c in enumerate(self.cols):

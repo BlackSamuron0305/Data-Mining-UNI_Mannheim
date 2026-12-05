@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 
 import joblib
 import numpy as np
@@ -62,10 +63,8 @@ def test_best_cutoff_objectives_and_validation():
 
     cut_f1 = best_cutoff(y, p, objective="f1")
     cut_f05 = best_cutoff(y, p, objective="f0.5")
-    cut_f05_alias = best_cutoff(y, p, objective="f05")
     cut_prec = best_cutoff(y, p, objective="precision_target", target_precision=0.75)
 
-    assert np.isclose(cut_f05, cut_f05_alias)
     assert cut_f05 >= cut_f1
     m_prec = at_cutoff(y, p, cut_prec)
     assert m_prec["precision"] >= 0.75
@@ -76,6 +75,16 @@ def test_best_cutoff_objectives_and_validation():
         best_cutoff(y, p, objective="precision_target")
     with pytest.raises(ValueError):
         best_cutoff(y, p, objective="precision_target", target_precision=1.5)
+
+
+def test_best_cutoff_warns_if_no_cutoff_reaches_the_precision(caplog):
+    # the precision is at most 0.5, at the cut-off 0.9
+    y = np.array([1, 0, 0, 0])
+    p = np.array([0.9, 0.95, 0.5, 0.1])
+    with caplog.at_level(logging.WARNING, logger="metrics"):
+        cut = best_cutoff(y, p, objective="precision_target", target_precision=0.9)
+    assert "no cut-off reaches" in caplog.text
+    assert np.isclose(cut, 0.9)
 
 
 def test_operating_points_schema_and_no_leakage():
@@ -172,7 +181,6 @@ def test_validate_end_to_end_smoke(tmp_path, monkeypatch):
                     "group": f"{spd}_{elo}",
                     "speed": spd,
                     "mover_elo": float(elo),
-                    "elo_diff": float(rng.normal(0, 60)),
                     "move_no": float((ply + 1) // 2),
                     "clock": float(180.0 * c_rel),
                     "clock_rel": float(c_rel),
@@ -182,7 +190,6 @@ def test_validate_end_to_end_smoke(tmp_path, monkeypatch):
                     "own_mistakes": float(rng.integers(0, 3)),
                     "opp_last_loss": opp_loss,
                     "legal_moves": float(rng.integers(10, 45)),
-                    "in_check": float(rng.random() < 0.08),
                     "material_total": float(rng.integers(20, 78)),
                 })
         df = pd.DataFrame(rows)

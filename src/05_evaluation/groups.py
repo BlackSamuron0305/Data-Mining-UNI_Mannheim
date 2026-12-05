@@ -14,8 +14,8 @@ from src.common.buckets import N_E, SPEEDS, elo_bin, elo_label
 
 EV = CFG["evaluation"]
 SOURCE = ["speed", "mover_elo", "move_no", "clock_rel", "eval_wp"]
-DIMENSIONS = {"speed": "speed", "elo_band": "Elo of the mover", "phase": "move number",
-              "time_left": "time left (share of the game's time)", "position": "mover's win probability"}
+DIMENSIONS = {"speed": "speed", "elo_band": "mover's rating", "phase": "move number",
+              "time_left": "share of time left", "position": "mover's win chance"}
 
 
 def positions(part: str, columns: list[str], game_ids=None) -> pd.DataFrame | None:

@@ -1,5 +1,6 @@
 """The hyperparameter search (tune.py) on made-up moves, with a cheap made-up method."""
 import importlib
+import json
 import sys
 import types
 
@@ -7,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-tune = importlib.import_module("src.04_data_mining.tune")
+tune = importlib.import_module("src.04_data_mining.tuning.tune")
 xgb_train = importlib.import_module("src.04_data_mining.xgboost.train")
 
 FAKE = "fake_method"
@@ -105,6 +106,18 @@ def test_starting_points_are_the_defaults_inside_the_search_space():
     assert "max_rounds" not in points[0]
 
 
+def test_tuned_settings_are_the_saved_run_without_the_device(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tune, "RUNS_DIR", tmp_path)
+    assert tune.tuned_settings("xgboost", "engine") == (xgb_train.DEFAULTS, "defaults")
+    d = tmp_path / "xgboost" / "engine_tuned"
+    d.mkdir(parents=True)
+    saved = {"max_depth": 4, "gamma": 0, "device": "cuda"}
+    (d / "run.json").write_text(json.dumps({"params": saved}), encoding="utf-8")
+    params, source = tune.tuned_settings("xgboost", "engine")
+    assert params == {**xgb_train.DEFAULTS, "max_depth": 4} and source == str(d)
+    assert "gamma" in capsys.readouterr().out
+
+
 def test_gradient_boosting_depth_setting():
     gb = importlib.import_module("src.04_data_mining.gradient_boosting.train")
     assert gb.depth("none") is None and gb.depth(None) is None and gb.depth("6") == 6
@@ -144,7 +157,7 @@ def test_device_only_for_methods_that_have_one():
 def test_tuning_figures_from_a_search(tmp_path):
     import matplotlib
     matplotlib.use("Agg")
-    plots = importlib.import_module("src.04_data_mining.tuning_plots")
+    plots = importlib.import_module("src.04_data_mining.tuning.plots")
     import optuna
     _, table = tune.tune(FAKE, moves(), moves(seed=1), ["a", "b"], "tpe", 20, "log_loss", tmp_path / "t.csv",
                          space="wide", storage=storage(tmp_path))
@@ -156,6 +169,6 @@ def test_tuning_figures_from_a_search(tmp_path):
 
 
 def test_study_names_match_the_runs_on_the_server():
-    # the server's runs were made when a wide search was called "improved"; their optuna.db must still load
+    # the names of the searches in the optuna.db files of the runs on the server
     assert tune.study_name("random_forest", "wide", "tpe", "log_loss") == "random_forest-improved-wide-tpe-log_loss"
     assert tune.study_name("xgboost", "paper", "tpe", "log_loss") == "xgboost-paper-paper-tpe-log_loss"

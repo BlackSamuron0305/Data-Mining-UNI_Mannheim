@@ -1,6 +1,5 @@
 """The fixed settings of the method: the month, the selection, the features, the engine, the transformation, the
-tuning and the evaluation. They define the results of the paper and are not meant to be changed. What can be chosen
-(where the data comes from, the number of processes) is in config.yaml."""
+tuning and the evaluation. They define the results of the paper and are not meant to be changed."""
 
 SETTINGS = {
     "seed": 42,
@@ -70,7 +69,7 @@ SETTINGS = {
     # step 5
     "evaluation": {
         "top_share": 0.05,                       # scores among the 5% riskiest moves
-        "bootstrap": 1000,                       # resamples of the test games for the 95% intervals
+        "bootstrap": 1000,                       # resamples of the held-out and test games for the 95% intervals
         "plot_runs": 6,
         "min_moves": 1000,                       # smaller subgroups are left out
         "move_bands": [10, 20, 30, 40],

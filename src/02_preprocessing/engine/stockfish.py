@@ -1,5 +1,5 @@
-"""Step 2.2: Stockfish on the position before every move (how hard is the choice the mover faces?). Takes about 15
-hours on 16 cores; with data.stockfish: download in config.yaml our results are downloaded instead (README.md).
+"""Step 2.2: Stockfish on the position before every move (how hard is the choice the mover faces?). Takes about 250
+core-hours. The pipeline does not run it: it downloads our results instead (moves/preprocess.py).
 
 Usage:  uv run python -m src.02_preprocessing.engine.stockfish [train|test ...] [--merge]
 Output: data/02_preprocessing/stockfish/train.parquet, test.parquet, engine.json: one row per analysed move, of every
@@ -31,7 +31,6 @@ import pyarrow.parquet as pq
 from src.config import (CFG, KEYS, PREPROCESSING_ROOT, SELECTION_DIR, STOCKFISH_DIR, WORKERS, env, log_path,
                         setup_log)
 from src.common.pgn import capped_cp, iter_pgn, read_game, win_prob
-from src.common.buckets import uniform
 
 log = logging.getLogger("stockfish")
 PARTS = ("train", "test")
@@ -39,9 +38,11 @@ ENG = CFG["engine"]
 MARKS = CFG["features"]["marks"]
 BATCH_DIR = PREPROCESSING_ROOT / "work" / "stockfish"
 TOP = 5
-THREADS = 1                  # per engine; one engine per worker process
+# threads per engine; one engine per worker process
+THREADS = 1
 HASH_MB = 16
-BATCH = 50                   # games per output file, so that a stopped run continues where it was
+# games per output file, so that a stopped run continues where it was
+BATCH = 50
 
 
 def engine_path() -> str:
@@ -131,11 +132,10 @@ def analyse_texts(texts) -> pd.DataFrame:
     return df
 
 
-def analyse_batch(job: tuple[str, tuple[str, ...]]) -> tuple[int, int, float]:
-    """Analyse a batch of games and write its file; returns games, positions, seconds."""
+def analyse_batch(job: tuple[str, tuple[str, ...]]) -> tuple[int, int]:
+    """Analyse a batch of games and write its file; returns games and positions."""
     out = Path(job[0])
     texts = job[1]
-    t0 = time.time()
     df = analyse_texts(texts)
     tmp = out.with_suffix(".part")
     df.to_parquet(tmp, index=False, compression="zstd")
@@ -148,18 +148,13 @@ def analyse_batch(job: tuple[str, tuple[str, ...]]) -> tuple[int, int, float]:
             if attempt == 29:
                 raise
             time.sleep(2)
-    return len(texts), len(df), time.time() - t0
+    return len(texts), len(df)
 
 
 def chosen_games(part: str) -> set[str]:
-    """The games of the part to analyse: all, or a fixed random subset of `engine.games` (not set: all)."""
+    """The games of the part to analyse: every selected game of the part."""
     games = pd.read_csv(SELECTION_DIR / "games.csv", usecols=["game_id", "split"])
-    ids = games.loc[games["split"] == part, "game_id"].tolist()
-    n = (ENG.get("games") or {}).get(part)
-    if n is None or n >= len(ids):
-        return set(ids)
-    ids.sort(key=lambda g: uniform(g, "ie500-engine"))
-    return set(ids[:n])
+    return set(games.loc[games["split"] == part, "game_id"].tolist())
 
 
 def shard() -> tuple[int, int]:
@@ -293,7 +288,7 @@ def run_part(part: str) -> None:
     games = 0
     positions = 0
     with ProcessPoolExecutor(WORKERS) as pool:
-        for g, p, _ in pool.map(analyse_batch, jobs(part, out_dir, keep, first), buffersize=2 * WORKERS):
+        for g, p in pool.map(analyse_batch, jobs(part, out_dir, keep, first), buffersize=2 * WORKERS):
             games += g
             positions += p
             elapsed = time.time() - t0

@@ -12,15 +12,20 @@ reduction = importlib.import_module("src.02_preprocessing.reduction.reduce")
 def test_mutual_information():
     rng = np.random.default_rng(0)
     y = rng.random(50_000) < 0.1
-    assert inspection.mutual_information(pd.Series(rng.random(50_000)), y) < 0.001          # no relation
-    assert inspection.mutual_information(pd.Series(y.astype(float)), y) > 0.4               # the target itself
+    # no relation
+    assert inspection.mutual_information(pd.Series(rng.random(50_000)), y) < 0.001
+    # the target itself
+    assert inspection.mutual_information(pd.Series(y.astype(float)), y) > 0.4
+    # a text column
     words = pd.Series(np.where(y, "yes", "no"))
-    assert inspection.mutual_information(words, y) > 0.4                                     # a text column
+    assert inspection.mutual_information(words, y) > 0.4
+    # no straight line, but information
     curve = pd.Series(np.where(y, rng.choice([-1.0, 1.0], 50_000), 0) + rng.normal(0, .1, 50_000))
-    assert abs(curve.corr(pd.Series(y, dtype=float), method="spearman")) < 0.05             # no straight line...
-    assert inspection.mutual_information(curve, y) > 0.1                                    # ...but information
+    assert abs(curve.corr(pd.Series(y, dtype=float), method="spearman")) < 0.05
+    assert inspection.mutual_information(curve, y) > 0.1
+    # a gap is a value
     gaps = pd.Series(np.where(y, np.nan, 1.0))
-    assert inspection.mutual_information(gaps, y) > 0.4                                     # a gap is a value
+    assert inspection.mutual_information(gaps, y) > 0.4
 
 
 def inspection_dir(tmp_path, info: dict, pairs: list):
@@ -114,7 +119,8 @@ def test_stockfish_columns_never_remove_a_column_without_stockfish(tmp_path, mon
     monkeypatch.setattr(reduction, "INSPECTION", folder)
     rules = removed(reduction.decisions())
     assert rules == {"material_own": "domain", "hour": "weak", "sf_best_move": "domain", "sf_wp_best": "redundant"}
-    assert "sf_gap_2" not in rules                       # its partner material_own goes anyway
+    # its partner material_own goes anyway
+    assert "sf_gap_2" not in rules
 
 
 def test_inspection_samples_whole_games(tmp_path, monkeypatch):

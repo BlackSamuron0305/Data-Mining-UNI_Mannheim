@@ -3,8 +3,8 @@
 Takes the final tables of step 2 and writes them with what every model needs and nothing learned from the games:
 the text columns as categories with a fixed list of values, true/false as 1/0, decimals as 32-bit floats, and for
 the training games the column `fold` (the held-out games that choose between runs). What a model learns from the
-games (gaps filled, scaling, one 0/1 column per category) stays in its own pipeline (numeric_prep and tree_features in
-encoding.py) and is fitted on the training games only.
+games (gaps filled, scaling, one 0/1 column per category) stays in its own pipeline (numeric_prep in encoding.py) and
+is fitted on the training games only.
 
 Usage:  uv run python -m src.03_transformation.transform
 Output: data/03_transformation/<selection>/train.parquet, test.parquet, transform.json

@@ -1,11 +1,12 @@
 """Dropped: refit at half the learning rate, count settings checked at refit size. No gain: tuned settings carried over.
 
-tune.py --refit-lr-factor 0.5 and --check-counts (count settings as tuned, times the square root of the ratio of
-moves, times the ratio; the best on the held-out games kept).
+Two refit options: half the learning rate, and count settings as tuned, times the square root of the ratio of
+moves, or times the ratio; the best on the held-out games kept.
 """
 import math
 
-ROUNDS = ("max_rounds", "max_iter")   # the boosting settings that cap the rounds
+# the boosting settings that cap the rounds
+ROUNDS = ("max_rounds", "max_iter")
 # settings in moves, per method (they were COUNTS in each train.py)
 COUNTS = {"xgboost": ("min_child_weight",), "gradient_boosting": ("min_samples_leaf",),
           "decision_tree": ("min_samples_leaf",), "random_forest": ("min_samples_leaf",)}

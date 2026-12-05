@@ -16,8 +16,8 @@ from sklearn.tree import DecisionTreeClassifier, export_text
 from src.config import SEED
 from src.common.buckets import SHRINK
 from src.common.metrics import scores
-from ..common import (FEATURE_SETS, Fitted, columns, folds, load, predictions, run_dir, save_run,
-                                 target, tree_features)
+from ..common import (FEATURE_SETS, Fitted, columns, folds, load, predictions, run_dir, save_run, target,
+                      tree_features)
 
 METHOD = "decision_tree"
 DEFAULTS = {"max_depth": 8, "min_samples_leaf": 1000}
@@ -41,10 +41,11 @@ class ShrunkTree:
 
 
 def fit(fit_df, valid_df, cols, max_depth=8, min_samples_leaf=1000, max_leaf_nodes=None):
-    """max_leaf_nodes grows the tree best-first: the split with the largest gain next, up to that many leaves."""
+    """max_leaf_nodes grows the tree best-first: the split with the largest gain next, up to that many leaves (0 or
+    None: no cap)."""
     y = target(fit_df)
-    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf, max_leaf_nodes=max_leaf_nodes,
-                               random_state=SEED)
+    t = DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=min_samples_leaf,
+                               max_leaf_nodes=max_leaf_nodes or None, random_state=SEED)
     t.fit(tree_features(fit_df, cols), y)
     return Fitted(ShrunkTree(t, float(np.mean(y))), cols, inputs="tree", info={"leaves": int(t.get_n_leaves())})
 

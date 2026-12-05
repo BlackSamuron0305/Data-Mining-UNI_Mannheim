@@ -6,6 +6,7 @@
 % some useful packages (add more as needed)
 \usepackage[utf8]{inputenc}
 \usepackage{graphicx}
+\usepackage{float} % [H]: every float stays in the text, between two paragraphs
 \usepackage{latexsym}
 \usepackage{amsmath}
 \usepackage{amssymb}
@@ -45,21 +46,20 @@
 \renewcommand{\topfraction}{.85}\renewcommand{\bottomfraction}{.5}\renewcommand{\textfraction}{.1}
 \renewcommand{\floatpagefraction}{.8}
 
-% Markers for what is not final. Search for \tbd, \stale and \staletable before submitting; none may be left.
-% \tbd: a number not computed yet. \stale{x}, and \staletable for a whole table: a number of the earlier runs,
-% made with the old 20-ply filter and the old test games (then only the training games were balanced). It
-% changes with the rerun (cleanup, selections, Stockfish, steps 2 to 5) and must be replaced by its new value.
-\newcommand{\tbd}{\textcolor{red}{\textbf{??}}}
-\newcommand{\stale}[1]{\textcolor{BurntOrange}{#1}}
-\newcommand{\staletable}{\color{BurntOrange}}
-
 % team number, names and title (shared with the proposal and the presentation)
 \input{../team}
+
+% Server keys in the appendix. A normal build leaves them empty, so that PDF can go to GitHub.
+% The Ilias build reads them from keys.tex (not in git):
+%   latexmk -pdf -jobname=final_paper_ilias final_paper.tex
+\newcommand{\accesskey}{}
+\newcommand{\secretkey}{}
+\ifnum\pdfstrcmp{\jobname}{final_paper_ilias}=0 \input{keys} \fi
 
 \begin{document}
 
 % Course limits: at most 12 pages including the title/contents page and the reference page,
-% at most 10 pages of content, no appendix. Title, contents and AI declaration share the first page.
+% at most 10 pages of content; the one-page appendix was approved by the lecturer. Title, contents and AI declaration share the first page.
 \frontmatter
 \KOMAoptions{titlepage=false}
 \subject{IE500 Data Mining -- Project Report}
@@ -93,7 +93,7 @@
     Tool & Purpose & Where? & Useful? \\
     \midrule
     % "Useful?" is the team's own judgement.
-    Claude Code (Anthropic) & Coding assistant: writing, reviewing and testing code & \texttt{src/}, \texttt{tests/} & ++ \\
+    Claude Code (Anthropic) & Coding assistant: writing, reviewing and testing code & code, tests & ++ \\
     Claude Code (Anthropic) & LaTeX support: layout, tables, figures, bibliography & report, slides & ++ \\
     Claude Code (Anthropic) & First drafts, shortening and rephrasing of our text & throughout & + \\
     \bottomrule
@@ -106,26 +106,33 @@
 % ======================================================================================================
 % Course outline: application area and goals (0.5 pages)
 % Checklist: the actual problem in the domain, the target variable, classification or regression.
+% The chapter opens with a short overview: what we did, why, and what came out.
 \chapter{Application Area and Goals}
 \label{ch:goals}
 \suppressfloats[t] % the report starts with its text, not with a figure or table
 
-Lichess, a free chess server, publishes every rated game played on it, 89,616,462 in September 2026 alone
-\cite{lichessdb}. Many of these games are not won by better plans or tactics, but instead by the opponent 
-making one bad move. Lichess calls such a move a \emph{blunder}: it lowers the mover's
-chance of winning, a logistic function of the Stockfish evaluation \cite{lichessaccuracy}, by at least 15
-percentage points \cite{lichessadvice}; analysed games mark it with ``??''.
+About one move in eighteen on the free chess server Lichess is a blunder, and many games are decided by one. A
+chess engine tells how good a position is, but not how likely a human with a given rating and time left is to go
+wrong in it. We asked whether a model can tell \emph{before} a move is played that a blunder is coming. From the
+8.8 million games of September 2026 that carry the labels, we drew 350,000 so that every speed, rating and amount
+of time left is represented as in the whole month, evaluated their positions with Stockfish, and trained eight
+kinds of learners on the clock, the ratings, the position and the course of the game. On 70,000 unseen games,
+boosted trees reach nearly four times the PR-AUC of our baseline, the month's blunder rate in the same
+situation (0.31 against 0.08), and of the 1\,\% of moves our best model rates most dangerous, 52\,\% are
+blunders. The danger lies mostly in the position and the last moves of both players, much less in the clock.
+Balancing the training games to the month's blunder rates made little difference.
 
-An engine tells how good a position is under perfect play. It does not tell how likely a human of a given 
-proficiency, with a given time left, is to go wrong in it. Earlier work predicted which move a player of a given rating chooses
-\cite{mcilroyyoung2020maia}; This project attempts to answer the question: \emph{Can a model predict whether a player will blunder on their next
-move, from what is known before it: clocks, position, evaluation, ratings and the course of the game?} Such a
-model could show players when they tend to blunder, show viewers how hard a position is for the humans at the
-board, and tell when decisions under time pressure fail.
+Lichess publishes every rated standard game played on it, 89,616,462 in September 2026 alone \cite{lichessdb}. It calls a
+move a \emph{blunder} when it lowers the mover's chance of winning, a logistic function of the Stockfish
+evaluation, by at least 15 percentage points \cite{lichessadvice}; analysed games mark it with ``??''. Our
+question is: \emph{Can a model predict whether a player will blunder on their next move, from what is known
+before it: clocks, position, evaluation, ratings and the course of the game?} Such a model could show players
+when they tend to blunder, show viewers how hard a position is for the humans at the board, and tell when
+decisions under time pressure fail.
 
-The target is the ``??'' of a move: binary classification of moves, with about \stale{5.5}\,\% blunders. This project has 4 main
-goals: (1)~\emph{prediction}: beat the strongest simple baseline, the blunder rate per speed, rating and time
-left, in Average Precision and log loss on unseen games; (2)~\emph{explanation}: find which information
+The target is the ``??'' of a move: binary classification of moves, with about 5.5\,\% blunders. We set four
+goals: (1)~\emph{prediction}: beat our \emph{baseline}, the \emph{bucket rate} (the month's blunder rate per
+\emph{bucket} of speed, rating and time left), in PR-AUC and log loss on unseen games; (2)~\emph{explanation}: find which information
 carries the signal, in particular what an engine adds, with readable rules; (3)~\emph{robustness} across
 speeds, ratings and game phases; (4)~\emph{sample design}: test whether training games balanced to the month's
 blunder rates give better models than a stratified random draw. After a profile of the data
@@ -134,11 +141,10 @@ knowledge discovery process \cite{fayyad1996kdd}, as does our code (Figure~\ref{
 Chapter~\ref{ch:results} answers the question.
 
 % figures/process.drawio, exported with draw.io: draw.io -x -f pdf --crop -o process.pdf process.drawio
-\begin{figure}[hb]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{figures/process}
-  \caption{The five steps of the process, one chapter each (Chapters~\ref{ch:selection}--\ref{ch:evaluation}) and
-    one folder of our code each. Dashed: results that sent us back to an earlier step.}
+  \includegraphics[width=.9\textwidth]{figures/process}
+  \caption{The five steps, one chapter and one folder of our code each.}
   \label{fig:process}
 \end{figure}
 
@@ -148,28 +154,29 @@ Chapter~\ref{ch:results} answers the question.
 \chapter{Data Set Profile}
 \label{ch:data}
 
-We use the Lichess Open Database \cite{lichessdb}, licence CC0, one file per month, and take September 2026,
-the latest complete month when we started: 89,616,462 games in 29.2~GB of zstd-compressed PGN text; August
+We use the Lichess Open Database \cite{lichessdb}, licence CC0, one file per month, and take September 2026:
+89,616,462 games in 29.2~GB of zstd-compressed PGN text; August
 2026 serves only to check whether the blunder rate changes between months. A game is a block of 17 header
 lines and one line of moves (Figure~\ref{fig:blunder}). Every move carries the mover's clock and, in games a
 player had analysed, the Stockfish evaluation after it and the marks \texttt{?!} (inaccuracy), \texttt{?}
 (mistake) and \texttt{??} (blunder). Table~\ref{tab:attributes} lists every attribute. The most important are
 the ratings (Glicko-2, called Elo in the file), \texttt{TimeControl} (start time and increment, from which
-Lichess derives the speed; \citealp{scalachessspeed}), the clock and the evaluation.
+Lichess estimates the duration and so the \emph{speed}: ultrabullet, bullet, blitz, rapid, classical or
+correspondence), the clock and the evaluation.
 
 % an excerpt of a game of the month, as in the proposal (whose board figure is submission/proposal/blunder_example.pdf)
-\begin{figure}[htb]
+\begin{figure}[H]
 \begin{lstlisting}
 28. cxd5 { [%eval -0.36] [%clk 0:00:40] } 28... cxd5 { [%eval -0.32] [%clk 0:06:22] }
 29. @Qc3??@ { [%eval -9.42] [%clk 0:00:18] } 29... Qxc3 { [%eval -9.41] [%clk 0:06:18] } 0-1
 \end{lstlisting}
-  \caption{Two moves of a game (\href{https://lichess.org/Eh02O2q8}{\texttt{lichess.org/Eh02O2q8}}): with 40
-    seconds left against 6:22, White hangs the queen; White's chance of winning falls from 47\,\% to 3\,\%.}
+  \caption{Two moves of a game (\href{https://lichess.org/Eh02O2q8}{\texttt{lichess.org/Eh02O2q8}}): with 0:40
+    left against 6:22, White hangs the queen; its chance of winning falls from 47\,\% to 3\,\%.}
   \label{fig:blunder}
 \end{figure}
 
-\begin{table}[tb]
-  \centering\footnotesize
+\begin{table}[H]
+  \centering\scriptsize
   \caption{The attributes of a game: \checkmark{} used for features, F only to filter or draw games, T target,
     $\times$ removed. Counts from the first 42,759 games of the month.}
   \label{tab:attributes}
@@ -181,39 +188,43 @@ Lichess derives the speed; \citealp{scalachessspeed}), the clock and the evaluat
     \texttt{Event} & categorical & \texttt{Rated Blitz game}, \dots{} \texttt{tournament}, \dots{} \texttt{swiss} & \checkmark \\
     \texttt{Site} & identifier & link to the game, e.g.\ \texttt{lichess.org/mQMQpBqI} & F \\
     \texttt{UTCDate}, \texttt{Date}, \texttt{Round} & date, constant & day of the game; always \texttt{-} & $\times$ \\
-    \texttt{UTCTime} & time & start of the game (UTC), e.g.\ \texttt{00:33:03} & \checkmark \\
+    \texttt{UTCTime} & time & start of the game (UTC), e.g.\ \texttt{00:33:03} & $\times$ \\
     \texttt{White}, \texttt{Black} & identifier & user names, about 24,600 distinct ones each & $\times$ \\
     \texttt{White/BlackElo} & integer & rating before the game, e.g.\ \texttt{1500} & \checkmark \\
-    \texttt{White/BlackTitle} & categorical & \texttt{BOT}, \texttt{FM}, \dots; in 1\,\% of the games & F \\
+    \texttt{White/BlackTitle} & categorical & \texttt{BOT}, \texttt{FM}, \dots; each in about 1\,\% of the games & F \\
     \texttt{TimeControl} & categorical & start time + increment in seconds, e.g.\ \texttt{180+0} & \checkmark \\
     \texttt{ECO}; \texttt{Opening} & categorical & opening code, 395 values; name, 1,672 values & \checkmark; $\times$ \\
     \texttt{Termination} & categorical & \texttt{Normal}, \texttt{Time forfeit}, \texttt{Abandoned}, \dots & F \\
     \texttt{Result}; \texttt{RatingDiff} & categorical; integer & \texttt{1-0}, \dots; rating change through the game & $\times$ \\
     \midrule
     move; \texttt{[\%clk]} & categorical; duration & e.g.\ \texttt{Qc3}; the mover's time left after the move & \checkmark \\
-    \texttt{[\%eval]} & numeric & evaluation after the move in pawns, or \texttt{\#n} for mate in $n$ & \checkmark \\
-    \texttt{?!}, \texttt{?}; \texttt{??} & categorical & inaccuracy, mistake; blunder (earlier moves: feature) & \checkmark; T \\
+    \texttt{[\%eval]} & numeric & evaluation after the move (pawns; \texttt{\#n}: mate in $n$) & \checkmark \\
+    \texttt{?!}, \texttt{?}; \texttt{??} & categorical & inaccuracy, mistake; blunder (feature if earlier) & \checkmark; T \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \textbf{Quality and target.} The file is written by the server, so ratings and clocks are numbers and moves are
-legal, which Chapter~\ref{ch:preprocessing} checks rather than assumes. Clocks are in almost every game, but
-evaluations and marks only in analysed ones, about 10\,\% of the month; games without them have no label and
-cannot be imputed, so such games are dropped. Of the \stale{580} million moves of the complete games, \stale{5.51}\,\% are
-blunders (August: \tbd\,\%; a model learns the rate of its month, a \emph{monthly bias}). Naively predicting no
-blunders results in the model being right on \stale{94.5}\,\% of the moves, so accuracy cannot judge our models. The
-rate depends on the situation (Figure~\ref{fig:rates}). In a first sample of \stale{945,171} moves it was
-\stale{7.8}\,\% below a rating of 1,200 and \stale{3.9}\,\% from 2,000 on, \stale{8.2}\,\% with less than a
-twentieth of the time left and \stale{4.8}\,\% with more than half, and \stale{27.7}\,\% right after the
-opponent lost 20 points of win probability, against \stale{4.3}\,\% otherwise. The baseline builds on rating and
-time left, our features on all three; Chapter~\ref{ch:preprocessing} relates every feature to the target.
+legal, which Chapter~\ref{ch:preprocessing} checks rather than assumes. Evaluations and marks are
+only in analysed games, about 10\,\% of the month; games without them have no label and
+cannot be imputed, so such games are dropped. Of the 582 million moves of the complete games, 5.51\,\% are
+blunders (August: 4.99\,\%, so a model learns the rate of its month). Always predicting ``no blunder'' would be
+right on 94.5\,\% of the moves, so accuracy cannot judge our models. The
+rate depends on the situation (Figure~\ref{fig:rates}). In the 18.5 million moves of our training games it was
+7.8\,\% below a rating of 1,200 and 3.9\,\% from 2,000 on, 8.0\,\% with less than a
+twentieth of the time left and 4.8\,\% with more than half, and 27.9\,\% right after the
+opponent lost more than 20 points of win probability, against 4.4\,\% otherwise. The baseline builds on rating and
+time left, our features on all three. Measured by mutual information, the information a feature shares with the
+target (Chapter~\ref{ch:preprocessing}), the engine's shares of losing moves tell most (up to 36 millibits), followed
+by the opponent's recent losses (31); the share of time left (7) and the mover's rating (2.5) tell
+little, colour, hour and kind of event almost nothing.
 
-\begin{figure}[tb]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=.75\textwidth]{figures/rate_by_time_left}%
-  \caption{Blunder rate by time left and speed: the month (line), training and test games (points). Dips at the
-    common start times are opening moves played with a full clock. \stale{[earlier run]}}
+  \includegraphics[width=.66\textwidth]{figures/rate_by_time_left}%
+  \caption{Blunder rate by time left and speed: the month (line), the balanced run's training and test games
+    (points). Dips at the
+    common start times are opening moves played with a full clock.}
   \label{fig:rates}
 \end{figure}
 
@@ -222,28 +233,41 @@ time left, our features on all three; Chapter~\ref{ch:preprocessing} relates eve
 \chapter{Selection}
 \label{ch:selection}
 
-The month holds far more games than an engine can analyse in our time, so the first step decides which games are
-usable and which of them we draw (Figure~\ref{fig:selection}).
+The first step decides which games are usable and which of them we draw (Figure~\ref{fig:selection}).
 
 % figures/selection.drawio, exported like figures/process.drawio
-\begin{figure}[tb]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{figures/selection}
-  \caption{From the month to the games each part of the work sees; no game is both a test and a training game.}
+  \includegraphics[width=.62\textwidth]{figures/selection}
+  \caption{Top: from the month to the games each part of the work sees; no game is both a test and a training
+    game. Bottom: balancing in one bucket of the training games (bullet, mover rated 1750--2000, 1:30--2:00
+    on the clock).}
   \label{fig:selection}
 \end{figure}
 
-\textbf{Complete cases.} One pass over the month keeps the complete cases (Table~\ref{tab:funnel}). We used the following filters: (1) 4 speeds from bullet to classical (Lichess's
-classes of the estimated duration; \citealp{scalachessspeed}). ultrabullet speed leaves no time to think and
-correspondence no time pressure, hence both were excluded; (2) evaluations present, as only analysed games have labels; (3) both ratings known, as
-features and strata need them; (4) no computer player, as we model humans; (5) ended normally or on time, as abandoned
-games say nothing about decisions; (6) overall moves (at least one move, all legal, each with a clock and an evaluation excluding a mating last move). 
-We first also required 20 plies (individual turns) but dropped this filter, as early resignations often
-follow early blunders, exactly the moves we want to predict.
+\textbf{Complete cases.} One pass over the month keeps the games that pass six filters (Table~\ref{tab:funnel}):
+(1) the four speeds bullet to classical, as ultrabullet leaves no time to think and correspondence no time
+pressure; (2) evaluations present, as only analysed games have labels; (3) both ratings known, as features and
+the draw need them; (4) no computer player, as we model humans; (5) ended normally or on time, as abandoned
+games say nothing about decisions; (6) valid moves (at least one, all legal, each with a clock and an evaluation, except a final mate). 
+We set no minimum length, as early resignations often follow early blunders, exactly the moves we want to
+predict.
 
-\begin{table}[tb]
+\textbf{Games, groups and buckets.} Stockfish needs about 40~ms per position, 6,500 core-hours for all
+582 million moves, so we draw 350,000 games, about 250 core-hours. The unit is the whole game, as the
+moves of a game share players, clocks and position: no game gives moves to both training and test. Games fall
+into 28 \emph{groups}, four speeds times seven bands of the players' mean rating (below 750, steps of 250, 2,000
+and above); moves fall into 756 \emph{buckets}, speed $\times$ the mover's rating band $\times$ time left in
+30-second steps, the three factors of Chapter~\ref{ch:data}. Bands of 250 points are clear steps in skill: by Elo's formula the stronger
+player is expected to score 81\,\% \cite{elo1986}; finer bands would leave groups almost empty (classical below 750 has
+only 138 games). Steps of 30 seconds give even bullet four steps and set apart the last 30 seconds, where the
+blunder rate jumps \cite{anderson2016error} (bullet: 8.2 against 5.9\,\% in the step before). The buckets give the baseline and the checks. Every game has fixed random
+numbers, hashes of a seed and its id, so every draw from the \emph{pool} (a random tenth, 880,909 games) can be repeated.
+
+\begin{table}[H]
   \centering\footnotesize
-  \caption{Games of September 2026 after each filter step, by speed.}
+  \caption{Games of September 2026 after each filter step, by speed (``all'' includes 934,045 games of other
+    speeds).}
   \label{tab:funnel}
   % numbers: data/01_selection/september/funnel.csv
   \setlength{\tabcolsep}{4pt}
@@ -251,44 +275,36 @@ follow early blunders, exactly the moves we want to predict.
     \toprule
     Step & bullet & blitz & rapid & classical & all \\
     \midrule
-    all games of the file$^a$ & 31,674,536 & 41,228,526 & 15,224,219 & 555,136 & 89,616,462 \\
+    all games of the file & 31,674,536 & 41,228,526 & 15,224,219 & 555,136 & 89,616,462 \\
     bullet to classical, with evaluations & 1,828,324 & 4,000,639 & 2,814,790 & 176,661 & 8,820,414 \\
-    ratings, no computer, ended, legal moves & \stale{1,817,714} & \stale{3,957,995} & \stale{2,760,392} & \stale{170,797} & \stale{8,706,898} \\
-    clock, evaluation on every move (complete) & \stale{1,817,701} & \stale{3,957,938} & \stale{2,760,358} & \stale{170,792} & \stale{8,706,789} \\
-    \midrule
-    \multicolumn{6}{@{}l}{\scriptsize $^a$ ``all'' includes 934,045 games of other speeds (ultrabullet,
-      correspondence).} \\
+    ratings, no computer, ended, legal moves & 1,826,137 & 3,996,020 & 2,806,012 & 173,869 & 8,802,038 \\
+    clock, evaluation on every move (complete) & 1,826,075 & 3,995,735 & 2,805,645 & 173,833 & 8,801,288 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-\textbf{Games, groups and buckets.} Stockfish needs about 40~ms per position, \stale{6,300} core-hours for all
-\stale{580} million moves, so we draw 350,000 games, about 250 core-hours. The unit is the whole game, as the
-moves of a game share players, clocks and position: no game gives moves to both training and test. Games fall
-into 28 \emph{groups}, four speeds times seven bands of the players' mean rating (below 750, steps of 250, 2,000
-and above); moves fall into 756 \emph{buckets}, speed $\times$ the mover's rating band $\times$ time left in
-30-second steps, the three factors of Chapter~\ref{ch:data} (the time left changes with every move, so it can
-only define buckets of moves). The buckets give the baseline and the checks. Every game has fixed random
-numbers, hashes of a seed and its id, so every draw from the pool (\stale{871,412} games) can be repeated.
-
-\textbf{Three designs.} A \emph{random} draw gives every group its share of the month only on average. We settled on a
-\emph{stratified} draw, as it gives it exactly and draws at random inside each group, removing this chance variation
-\cite{cochran1977sampling}. A
-\emph{balanced} draw then swaps single games for spare games of the same group, whenever this brings the buckets'
-blunder rates as a whole closer to the month's, keeping each bucket's share of moves. The balanced draw sample matches the
-month in every combination of speed, rating and time left. However, it chooses games by their label,
-replacing games with blunders by calmer ones, which may bend relations we do not watch. Following the
-lecturer's advice, we balanced the \emph{test} games so that test scores do not depend on chance deviations of
-70,000 games. This can only favour the bucket-rate baseline, which predicts exactly the month's rates, so a
-model's lead over it is conservative. Whether balancing the \emph{training} games helps is goal~4, so the
-\emph{stratified} and the \emph{balanced run} differ only there.
+\textbf{Three designs.} A \emph{random} draw gives every group its share of the month only on average; a
+\emph{stratified} draw, which we use, gives it exactly and draws at random inside each group. A \emph{balanced}
+draw then swaps single games for spare games of the same group whenever this brings the buckets' blunder rates as
+a whole closer to the month's, holding each bucket's share of moves nearly fixed (Figure~\ref{fig:selection}, bottom). It
+matches the month in nearly every combination of speed, rating and time left, but chooses games by their label, which
+may distort relations we do not check. Following the lecturer's advice, we balanced the \emph{test} games (matching blunder rates, not equal classes) so that
+test scores do not depend on chance deviations of 70,000 games; this favours the baseline, which
+predicts exactly the month's rates. Whether balancing the
+\emph{training} games helps is goal~4, so we trained every model twice: the \emph{stratified run} on the training
+games as drawn, the \emph{balanced run} on balanced ones. Both runs scored almost the same
+(Chapter~\ref{ch:evaluation}); all scores below are the balanced run's.
 
 \textbf{Check.} We sum the buckets' squared deviations from the month's rates, in standard errors, to $\chi^2$
-and compare it with 20 fresh stratified draws. The stratified run's training games ($\chi^2 = \stale{1{,}034}$
-over \stale{742} buckets) lie within the draws' 5th to 95th percentile (\stale{877--1,095}): as close to the
-month as chance allows. Balancing replaced \tbd{} test games and \stale{6.6}\,\% of the training games and
-removed almost all deviation ($\chi^2 \approx \stale{30}$). Training and test parts hold \stale{280,002} and
-\stale{69,998} games, \stale{18.7} and \stale{4.7} million moves.
+and compare it with 20 fresh stratified draws. The stratified run's training games ($\chi^2 = 1{,}034$
+over 743 buckets with blunders) lie within the draws' 5th to 95th percentile (918--1,044): as close to the
+month as chance allows. Balancing replaced 8,421 test games (in 10,526 swaps) and 6.5\,\% of the training games
+and removed almost all deviation ($\chi^2 = 49.2$ over 695 buckets for the test games, 31.6 over 736 for the
+training games). Training and test parts hold 280,000 and 70,000 games, 18.5 and 4.6 million moves.
+
+\textbf{Limitation.} No draw of whole games can guarantee every bucket: balancing leaves out 10 classical buckets
+below a rating of 750 (11 to 34 moves in the month); a random draw touches even fewer (734, against 746
+stratified and 736 balanced).
 
 % ======================================================================================================
 % Step 2 of the process (src/02_preprocessing/). Checklist: missing values, outliers, validity,
@@ -299,64 +315,60 @@ removed almost all deviation ($\chi^2 \approx \stale{30}$). Training and test pa
 The second step turns the games into one row per move with what is known before it (Figure~\ref{fig:cut}),
 adds an engine's view, and cleans and reduces the features.
 
-\textbf{Features.} We replay every game with python-chess \cite{pythonchess}. A move in the file holds only a
-clock, an evaluation and a mark, so we generated 38 features in six groups: \emph{game}
-(speed, start time, increment, colour, move number, hour, kind of event, opening family), \emph{rating} (the
-mover's, the opponent's, their difference), \emph{clock} (both clocks; the clock as a share of the estimated
-duration, as 30 seconds mean little in classical and much in bullet; their difference; the time spent on recent
-moves), \emph{evaluation} (before the move, also as the mover's win probability), \emph{history}, as one error
-follows another (the win probability lost by the mover's last, last five, all and worst moves, their errors so
-far, the moves since the last one, and the opponent's recent losses and errors), and \emph{board} (legal moves,
-check, material of both sides, difference, total).
+\textbf{Features.} Replaying every game with python-chess \cite{pythonchess}, we generated 38 features in six
+groups: \emph{game} (speed, start time and increment, colour, move number, hour, kind of event, opening), \emph{rating} (both players'),
+\emph{clock} (both clocks, the share of time left, as 30 seconds mean little in classical and much in bullet, the
+time spent recently), \emph{evaluation} (also as win probability), \emph{history}, as one error follows another
+(the win probability both players lost recently, their errors so far), and \emph{board} (legal moves, check,
+material).
 
 % figures/known_before.drawio, exported like figures/process.drawio; at the foot of the page, so that it does not
 % come before the chapter heading
-\begin{figure}[b]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=.94\textwidth]{figures/known_before}
-  \caption{What the row of move $N$ may know. The leakage check scrambles everything right of a random cut;
-    nothing left of it may change.}
+  \includegraphics[width=.8\textwidth]{figures/known_before}
+  \caption{What the row of move $N$ may know.}
   \label{fig:cut}
 \end{figure}
 
 \textbf{False predictors and leakage.} The label follows from the evaluation after the move, so a feature that
-sees the move or anything later gives the answer away \cite{kaufman2012leakage}. We extract, and then visibly
-remove 13 such columns: the move's mark, loss, evaluation, clock and time spent; the game's result, rating
-changes, termination and length; the opening's name and its letter before ply~12, which Lichess derives from
-later moves; and the player names, which would let a model memorise players instead of situations. The leakage
-check cut \stale{2,000} random games (\stale{100} also with Stockfish): no feature left of the cut changed, while
-the label of the cut move changed in \stale{673} games, so a feature reading it would have been caught.
+sees the move or anything later gives the answer away. We remove 13 such columns: the move's mark, loss,
+evaluation, clock and time spent; the game's result, rating changes, termination and length; the opening's name,
+and its code before the twelfth half-move, as Lichess derives both from later moves; and the player names, so that a model learns situations,
+not players. A leakage check cut 2,000 training games at a random move and altered that move and all later ones (the engine
+features in 10 games): no feature before the cut changed, while 684 labels did, so a feature reading them would
+have been caught.
 
-\textbf{External knowledge: Stockfish.} The file's evaluation describes the position, not the potential \emph{choices} the
-mover faces: where one move holds and thirty lose, a blunder is likely; where almost all are fine, it is not. We
-combined it with Stockfish~19 \cite{stockfish} on the position before every move, never looking at the move played. A depth-10 search gives the win probability after the best move and how much the second to fifth best
-lose against it. A cheap depth-4 score of every legal move, enough to see a hanging queen, provides 15 columns: the losses of
-the five worst moves, the number of moves within an inaccuracy of the best, the shares of moves losing at least
-an inaccuracy, a mistake or a blunder, and the number of moves scored. The passes take 31 and 8~ms per position on one core,
-against 136~ms for depth 10 on every move; the \stale{24.4} million positions took \stale{15} hours on 16 cores.
+\textbf{External knowledge: Stockfish.} The file's evaluation describes the position, not the \emph{choices}
+the mover faces: where one move holds and thirty lose, a blunder is likely. We ran Stockfish~19 \cite{stockfish}
+on the position before every move, never looking at the move played, for 15 \emph{engine features}: a depth-10
+search gives the win probability after the best move and how much the next four lose against it; a cheap depth-4
+score of every legal move, enough to see a hanging queen, gives the losses of the worst moves and the shares of
+moves losing an inaccuracy, a mistake or a blunder.
 
-\textbf{Cleaning.} \emph{Missing values} are structural (no earlier move before the first); dropping them would
+\textbf{Cleaning.} \emph{Missing values} are structural (no earlier move, error or opening code yet); dropping them would
 remove all openings, so Chapter~\ref{ch:transformation} fills and marks them. \emph{Outliers}: mate scores have
 no pawn value, so evaluations are capped at $\pm$10 pawns, as in Lichess's win probability. \emph{Validity}:
-ratings must be numbers and moves legal and timed; the leakage check confirms that each player's first clock
-equals the start time.
-\emph{Duplicates}: each selected game id must occur exactly once in the pool, or the selection stops.
-\emph{Normalisation}: \texttt{Event} names speed and kind of game in several forms (\texttt{Rated Blitz game},
-\texttt{Blitz swiss \dots}), which we map to one speed and one kind.
+ratings must be numbers and moves legal and timed. \emph{Inconsistencies}: in 97\,\% of the 2,000 checked
+games each player's first clock is within a second of the start time.
+\emph{Duplicates}: the selection stops unless each part holds exactly the number of games drawn.
+\emph{Normalisation}: \texttt{Event} names speed and kind of game in several forms, which we map to one each.
 
 \textbf{Reduction.} Redundant features slow training on 18 million rows, make linear coefficients unstable and split one
-signal's importance between copies, so we select features by three fixed rules on 70,000 training games.
-\emph{Domain}: we drop features that follow from kept ones (the opponent's rating and clock, both sides'
-material, the evaluation in pawns) or that kept ones already cover (start time and increment, carried by
+signal's importance between copies, so we select features by three fixed rules on 70,000 training games of the stratified run; the balanced run
+reuses its decisions.
+\emph{Domain}: we drop features that follow from others (the opponent's rating and clock, both sides'
+material, the raw evaluation) or that kept ones already cover (start time and increment, carried by
 speed and the clock share). \emph{Redundancy}: of two features with Spearman $|\rho| \ge 0.9$, we drop the
 less informative. \emph{Weakness}: we drop features whose mutual information with the target, which unlike
 $\rho$ also captures non-linear relations, is below 1\,\% of the best feature's. Speed, rating and clock,
-on which the buckets rest, are always kept, as are move number and total material despite $\rho \approx
--0.9$, since one measures how far the game has progressed and the other how simplified the position is.
-Domain removes \stale{7} features, redundancy none and weakness \stale{5} (colour, hour, kind of event,
-rating gap, check), leaving \stale{26}; boosting scored the same without them. With Stockfish only
-engine columns may go (\tbd{} of 15 remain), so leaving them out gives exactly the features without the engine. The repository
-documents every removal with the measured numbers.
+on which the buckets rest, are always kept, as are move number and total material ($\rho \approx -0.9$), which
+measure how far the game has gone and how simple the position is.
+Domain removes 7 features, redundancy none and weakness 5 (colour, hour, kind of event,
+rating gap, check), leaving 26. With Stockfish the rules may only drop
+engine features (7 of 15 remain), so the 26 features without the engine, our \emph{context} features, stay the
+same. \emph{PCA} of the kept features (5 to 20 components) lowered logistic regression from 0.235 to 0.200--0.229
+and raised plain naive Bayes only to 0.178, below our tuned one (0.200), so we kept the features.
 
 % ======================================================================================================
 % Step 3 of the process (src/03_transformation/).
@@ -365,17 +377,16 @@ documents every removal with the measured numbers.
 
 The third step brings the features into the form each method needs. \textbf{Shared tables} are written once,
 with nothing learned from the data: fixed category lists (speed, opening family), so that training and test
-games get the same codes; booleans as 0/1; 32-bit floats, which halve the memory of 23 million rows. The
-\emph{validation games} (Figure~\ref{fig:selection}), a fixed tenth of the training games chosen by a hash of
-their id, choose every setting and stopping point for every method, so the test games are used once. \textbf{What
+games get the same codes; 32-bit floats, which halve the memory of 23 million rows. The
+\emph{validation games}, a fixed tenth of the training games (the rest are \emph{fitting games}), choose every
+setting and stopping point for every method, so no learner's settings see the test games. \textbf{What
 depends on the data} is fitted inside each model's pipeline on the fitting moves only, so that validation and
-test games never influence it and the tuning can choose between encodings. For naive Bayes, logistic regression,
-SVM and network, a gap is filled with the median and marked by an indicator, so that ``no earlier move yet''
-stays visible; numbers are standardised (for naive Bayes optionally mapped to a normal distribution) and
-categories one-hot encoded. Trees take categories as codes and route gaps themselves. \textbf{No binning, no
-resampling.} Trees find their own thresholds, and the baseline's buckets already are a binning. Resampling the
-classes would shift every probability, while the applications need a risk, log loss rewards a correct one, and
-Average Precision depends only on the order; a cut-off for yes or no is chosen afterwards.
+test games never influence it and the tuning can choose between encodings. For all learners but the trees, a gap is filled with the median and marked by an indicator, so that ``no earlier move yet''
+stays visible; numbers are scaled (standardised unless tuning chose otherwise) and categories one-hot encoded. The boosters take categories directly, tree and forest as their place in the fixed list; all trees route gaps themselves. \textbf{No binning, no
+class resampling.} Trees find their own thresholds, and the baseline's buckets are already a binning; binned numbers ruined naive Bayes's probabilities. Resampling the
+classes would shift every probability, while the uses of Chapter~\ref{ch:goals} need a true risk, which log loss rewards, and
+PR-AUC depends only on the order. Three variants keep all blunders, of which forest, network and SVM
+otherwise see 30\,\%, and weight the other moves to keep the class totals; none beat its learner's best run in log loss.
 
 % ======================================================================================================
 % Step 4 of the process (src/04_data_mining/). Course outline: approaches and parameter settings tried.
@@ -383,71 +394,65 @@ Average Precision depends only on the order; a cut-off for yes or no is chosen a
 \chapter{Data Mining}
 \label{ch:mining}
 
-Every method gives a blunder probability per move and is fitted on the training games without the validation
-games, every learner both on the \emph{context} features and on \emph{engine} (context plus Stockfish), to show
-what the engine adds. Table~\ref{tab:methods} lists the learners; all but XGBoost
-\cite{chen2016xgboost} are from scikit-learn \cite{pedregosa2011sklearn}.
+The fourth step fits every method on the fitting games to give a blunder probability per move. Each learner is
+fitted twice, on the 26 \emph{context} features and on \emph{engine}, context plus the 7 Stockfish features, to
+show what the engine adds. Table~\ref{tab:methods} lists the learners; all but XGBoost \cite{chen2016xgboost} are from scikit-learn \cite{pedregosa2011sklearn}.
 
-\begin{table}[b] % at the foot of the page, so that it does not come before the chapter heading
-  \centering\footnotesize
-  \caption{The learners with their trials and the search ranges of their hyperparameters (lr: learning rate; log
-    scale where marked; first-round limits in brackets). The chosen values are in each run's \texttt{run.json}.}
+\textbf{Baselines.} \emph{The baseline}, the one every model must beat (goal~1), is the \emph{bucket rate}: it
+predicts the month's blunder rate of the move's bucket (the training games' rates score the same), pulled towards its speed-and-rating rate by 50 moves so
+that thin buckets get no extreme rates. Five \emph{simple rules}, each one blunder rate looked up per group, show what single variables are worth: the
+overall rate (majority class as a probability) and the rate per speed, per speed and rating, per band of the win
+probability, and after an opponent's mistake. The last is the best rule and even beats the baseline.
+
+\begin{table}[H]
+  \centering\scriptsize
+  \caption{The learners with the trials and ranges of their first searches (lr: learning rate; log scale where
+    marked).}
   \label{tab:methods}
   \begin{tabularx}{\textwidth}{@{}lX@{}}
     \toprule
     Learner (trials) & Hyperparameters and ranges \\
     \midrule
-    Naive Bayes (25) & quantile or standard scaling; variance smoothing $10^{-4}$--10 [1] (log) \\
+    Naive Bayes (25) & quantile or standard scaling; variance smoothing $10^{-4}$--10 (log) \\
     Logistic regression (10) & $C$: $10^{-3}$--$10^{2}$ (log) \\
-    Linear SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ [$10^{-2}$] (log); up to 50 [20] epochs \\
-    Decision tree (20) & depth 2--24 [16]; moves per leaf 100--10,000 (log) \\
-    Random forest (16) & moves per leaf 5 [20]--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$ \\
+    Linear SVM (20) & L2 penalty $\alpha$: $10^{-8}$--$10^{-1}$ (log); up to 50 epochs; RBF variant: $\gamma$ $10^{-4}$--10,
+      256--2,048 features (both log) \\
+    Decision tree (20) & depth 2--24; moves per leaf 100--10,000 (log) \\
+    Random forest (16) & moves per leaf 5--2,000 (log); features per split $\sqrt{p}$, $0.3p$, $0.5p$ \\
     Gradient boosting (25) & lr 0.02--0.3, leaves 15--255, leaf size 20--5,000, L2 $10^{-3}$--30 (all log) \\
-    XGBoost (30) & lr 0.02--0.3, child weight 1--1,000, L2 $10^{-3}$--30 (log); depth 3--10; row and column
-      share 0.5--1, 0.4--1 \\
-    Neural network (20) & layers (32), (64, 32), (128, 64), (256, 128) [not 256]; L2 $10^{-6}$--$10^{-1}$
-      [$10^{-2}$], lr $3\cdot10^{-4}$--$10^{-2}$ [$3\cdot10^{-3}$] (log); up to 100 [50] epochs \\
+    XGBoost (30) & lr 0.02--0.3, child weight 1--1,000, L2 $10^{-3}$--30 (log); depth 3--10; rows 0.5--1, columns 0.4--1 \\
+    Neural network (20) & layers (32), (64, 32), (128, 64), (256, 128); L2 $10^{-6}$--$10^{-1}$,
+      lr $3\cdot10^{-4}$--$10^{-2}$ (log); batch 256, 1,024 or 4,096; up to 100 epochs \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-\textbf{Baselines.} The \emph{bucket rate} predicts the month's blunder rate of the move's bucket, pulled towards
-its speed-and-rating rate by 50 moves so that thin buckets get no extreme rates. It is the strongest rule without
-learning: a model that does not beat it has learned nothing beyond speed, rating and time pressure. Five simpler
-rules show what single variables give: the overall rate (majority class as a probability) and the
-rate per speed, per speed and rating, per band of the win probability, and after an opponent's mistake.
-
 \textbf{Learners.} \emph{Naive Bayes} assumes independent features; ours are correlated, so we expect a fair
-order but overconfident probabilities \cite{niculescu2005calibration}. \emph{Logistic regression} is calibrated
-and readable but cannot combine features, so a clear lead of the trees means that situations carry more risk
-than their parts. The \emph{linear SVM} \cite{cortes1995svm} maximises a margin instead; it is trained by
-stochastic gradient descent with class weights (without them it predicts ``no blunder'' everywhere), and Platt
-scaling \cite{platt1999} on 20\,\% of the fitting games turns its scores into probabilities. The \emph{decision
-tree} \cite{breiman1984cart} is our symbolic method: time pressure sets in below a threshold, which a split
-captures together with its interaction with rating; leaf rates are pulled towards the overall rate by 50 moves,
-so that no leaf predicts~0. The \emph{random forest} \cite{breiman2001forests} averages 200 deep trees and
-lowers variance, \emph{gradient boosting} \cite{friedman2001boosting} adds shallow trees fitted to the remaining
-errors and lowers bias; comparing them shows which error limits us. As boosting is expected to be best on tabular
-data, we use two implementations, scikit-learn's histogram variant \cite{ke2017lightgbm} and XGBoost. The
-\emph{neural network}, a multi-layer perceptron trained with Adam \cite{kingma2015adam}, is our non-symbolic
-method; its smooth functions show whether the step-like trees miss gradual effects. $k$ nearest neighbours and
-kernel SVMs are too slow for millions of rows.
+order but overconfident probabilities; binning, selecting features and calibrating each improved one score and
+cost the other. \emph{Logistic regression} is calibrated and readable but cannot bend or combine features, and
+its learning curve is flat from 0.25 to 5 million moves, so richer inputs, not more data, should close a gap to
+the trees: variants add splines and products of the eight to ten strongest features. The \emph{linear SVM}
+learns by stochastic gradient descent with class weights; Platt scaling \cite{platt1999} on 20\,\% of the fitting
+games turns its scores into blunder probabilities; as $k$ nearest neighbours and kernel SVMs are too slow for
+millions of rows, a variant learns on 687 random features that mimic an RBF kernel \cite{rahimi2007random}. The
+\emph{decision tree} is our symbolic method: a split can capture the onset of time pressure and its interaction
+with rating; leaf rates are pulled towards the overall rate by 50 moves, so that no leaf predicts~0. The
+\emph{random forest} (200 trees) lowers variance. Boosting lowers bias; we expect it to be best on tabular data and
+use two implementations. Comparing the two shows which error limits us. The \emph{neural network}, our
+non-symbolic method, shows whether the step-like trees miss gradual effects; a second search with a learning rate that drops when
+the validation loss stalls helped it more than averaging five seeds. A \emph{stack} weighs the best runs of XGBoost,
+gradient boosting, the network and the forest by a logistic regression on the validation games.
 
 \textbf{Tuning.} Every learner is tuned by Bayesian optimisation with the tree-structured Parzen estimator
 \cite{bergstra2011tpe} of Optuna \cite{akiba2019optuna}, which, unlike a grid, spends its trials where earlier
 ones scored well, minimising the validation log loss. A trial fits on whole games with about one million moves,
-so that 10 to 30 trials per learner fit into hours; the best settings are refitted on all \stale{16.8} million
-fitting moves (five million for forest, network and SVM, for memory). Boosting rounds and epochs stop early on
-the loss of the validation games, not of random moves, which would split games. In a first
-round five learners chose a value at the edge of its range; as the best value might lie beyond, we widened these
-ranges and searched again: the new best values lay inside the old ranges and the test PR-AUC moved by at most
-0.004, the width of its intervals. The balanced run reuses these settings, so that only its training games differ.
-
-\textbf{One hold-out instead of cross-validation.} With \stale{1.9} million validation moves a trial's score
-barely depends on which games are held out, while the 5-fold cross-validation of our proposal would cost five
-times as much. We checked this: on five folds of the tuning games, the best setting beat the second best in
-\stale{four or five} folds wherever the two differed clearly, and otherwise they differed by less than
-\stale{0.00002} in log loss, a fiftieth of the spread between folds.
+so that 10 to 30 trials per learner fit into hours; the best settings are refitted on all 16.7 million
+fitting moves (five million for forest, network and SVM); the validation games stay out, as they still set
+stopping points, stack and cut-offs. For XGBoost, 100 trials found nothing better than
+the first 30; wider searches with new settings give the variants instead. A variant is kept only if, on the
+validation games, its paired difference to its learner, bootstrapped over whole games, is clearly better in log
+loss or PR-AUC (95\,\% interval) and not clearly worse in the other. The balanced run reuses the stratified run's
+first searches, so that only its training games differ, but repeats the wider searches that held.
 
 % ======================================================================================================
 % Step 5 of the process (src/05_evaluation/). Course outline: evaluation setup, analysis of the errors of the
@@ -456,84 +461,83 @@ times as much. We checked this: on five folds of the tuning games, the best sett
 \chapter{Evaluation}
 \label{ch:evaluation}
 
-\section{Evaluation Protocol and Metric Rationale}
-\label{sec:setupeval}
+\textbf{Setup.} The fifth step scores every model once on the same balanced test games (4,625,657 moves,
+5.51\,\% blunders) and in their 26 subgroups by speed, rating, game phase, time left and win probability
+(goal~3). As accuracy cannot judge them (Chapter~\ref{ch:data}), we report PR-AUC, log loss, the Brier skill
+score against the baseline (BSS) and the expected calibration error over 20 bins (ECE), with 95\,\% intervals
+from 1,000 bootstrap resamples of the test games. We set no cost matrix, as what a missed blunder costs depends on
+the use (Chapter~\ref{ch:goals}); cut-offs serve different uses instead: the best
+$F_1$ (Max-$F_1$) and $F_{0.5}$, chosen on the validation games, or the top $K$\,\% of moves, judged with the Matthews correlation (MCC) and the
+\emph{lift}, the flagged moves' blunder rate over the average.
 
-We evaluate strictly at the game level across 28 strata: 280,000 training games (28,284 validation
-games, or 1,863,275 moves, in \emph{stratified}) and 70,000 shared test games of 4,625,657 moves (5.51\,\%
-blunders) matched to September~2026 priors via 9,153 swaps ($\chi^2 = 49.2$, mean deviation 0.005\,pp). An
-unaltered random test draw verifies split stability in Section~\ref{sec:results}.
+\textbf{One hold-out instead of cross-validation.} With 1.9 million validation moves a trial's score
+barely depends on which games are held out, and 5-fold cross-validation would cost five times as much. On five
+folds of the stratified run's tuning games, the hold-out's choice was best or level for six learners; for the
+tree and the network the runner-up led by less than a fifth of the range of the fold scores.
 
-Raw accuracies cannot be a metric because 94.5\,\% of the moves are non-blunders; therefore, predicting no
-blunders would easily achieve 94.5\,\% accuracy and has zero recall and $F_1$. Accuracies below are
-reported solely to document this paradox, and we instead tune PR-AUC \cite{saito2015prc}, log loss, Brier
-Skill Score (BSS) vs.\ \texttt{bucket\_rate}, and 20-bin ECE \cite{guo2017calibration}. Downstream
-trade-offs use validation cut-offs ($F_1$, $F_{0.5}$, top-$K\%$ budgets) and MCC with 1,000-game bootstrap
-intervals.
 
-\section{Model Comparison and Operating Policies}
-\label{sec:results}
-
-% Uniform Optuna-tuned runs on the final 2026-11-30 S3 cluster tables (4,625,657 test moves).
-\begin{table}[t!]
+% numbers: data/05_evaluation/stratified_balanced/results.csv and with_stratified/results.csv
+\begin{table}[H]
   \centering\scriptsize\setlength{\tabcolsep}{3.2pt}
-  \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{bal.}: balanced training).}
+  \caption{Test scores of the balanced run (\emph{strat.}: trained on the stratified run's games).}
   \label{tab:results}
   \begin{tabular}{@{}lrrrrrrrr@{}}
     \toprule
      & \multicolumn{3}{c}{PR-AUC} & \multicolumn{2}{c}{Log loss} & ROC-AUC & F1 & Lift 5\,\% \\
     \cmidrule(lr){2-4}\cmidrule(lr){5-6}
-    Method & context & engine & bal. & context & engine & engine & engine & engine \\
+    Method & context & engine & strat. & context & engine & engine & engine & engine \\
     \midrule
-    Bucket rate (month) & \multicolumn{2}{c}{0.083} & 0.083 & \multicolumn{2}{c}{0.2063} & 0.637 & 0.140 & 1.84 \\
-    Opponent erred (best rule) & \multicolumn{2}{c}{0.107} & & \multicolumn{2}{c}{0.1983} & 0.643 & 0.255 & 3.49 \\
-    Naive Bayes & 0.151 & 0.200 & 0.200 & 0.1938 & 0.1831 & 0.803 & 0.278 & 4.77 \\
-    Logistic regression & 0.198 & 0.236 & 0.236 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.53 \\
-    Linear SVM & 0.196 & 0.232 & 0.232 & 0.1849 & 0.1730 & 0.828 & 0.308 & 5.45 \\
-    Decision tree & 0.239 & 0.268 & 0.268 & 0.1710 & 0.1638 & 0.856 & 0.338 & 6.00 \\
-    Random forest & 0.252 & 0.288 & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.32 \\
-    Gradient boosting & 0.264 & 0.307 & 0.307 & 0.1661 & 0.1570 & 0.873 & 0.367 & 6.59 \\
-    XGBoost & \textbf{0.267} & \textbf{0.312} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.876} & \textbf{0.370} & \textbf{6.67} \\
-    Neural network & 0.238 & 0.279 & 0.284 & 0.1710 & 0.1616 & 0.862 & 0.350 & 6.24 \\
+    Baseline: bucket rate & \multicolumn{2}{c}{0.083} & 0.083 & \multicolumn{2}{c}{0.2063} & 0.637 & 0.140 & 1.84 \\
+    Best simple rule: opponent erred &\multicolumn{2}{c}{0.107} & & \multicolumn{2}{c}{0.1983} & 0.643 & 0.255 & 3.49 \\
+    Naive Bayes & 0.151 & 0.200 & 0.200 & 0.1938 & 0.1830 & 0.803 & 0.278 & 4.77 \\
+    Logistic regression & 0.197 & 0.235 & 0.235 & 0.1836 & 0.1724 & 0.830 & 0.312 & 5.52 \\
+    Linear SVM & 0.196 & 0.232 & 0.232 & 0.1849 & 0.1729 & 0.828 & 0.308 & 5.46 \\
+    Decision tree & 0.238 & 0.268 & 0.268 & 0.1711 & 0.1638 & 0.856 & 0.338 & 5.99 \\
+    Random forest & 0.252 & 0.288 & 0.288 & 0.1687 & 0.1606 & 0.865 & 0.354 & 6.33 \\
+    Gradient boosting & 0.264 & 0.307 & 0.307 & 0.1660 & 0.1570 & 0.873 & 0.367 & 6.60 \\
+    XGBoost & \textbf{0.267} & \textbf{0.312} & \textbf{0.312} & \textbf{0.1655} & \textbf{0.1561} & \textbf{0.875} & \textbf{0.370} & \textbf{6.67} \\
+    Neural network & 0.240 & 0.284 & 0.279 & 0.1707 & 0.1609 & 0.864 & 0.352 & 6.30 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Boosted trees with Stockfish features lead on every metric (Table~\ref{tab:results},
-Figure~\ref{fig:roc_pr}): tuned XGBoost reaches PR-AUC 0.312 (95\,\% CI $[0.310, 0.315]$) and log loss
-0.1561 vs.\ 0.2063 for \texttt{bucket\_rate/month} (BSS $= 0.151$, ECE $= 0.0010$), followed by histogram
-gradient boosting (0.307 PR-AUC, 0.1570 log loss; Phase-2 \texttt{xgboost/engine\_v2} and
-\texttt{ensemble/stack} reach 0.313, ECE $= 0.0005$). Both ensembles nearly
-quadruple the bucket prior (0.083), and flagging opponent errors alone (0.107, lift 3.49$\times$) beats
-static lookup. The Stockfish features improve PR-AUC consistently (+0.045 XGBoost, +0.038 logistic
-regression), which is an important tactical signal to the models.
+\textbf{Comparison.} Boosted trees with Stockfish features lead on every metric (Table~\ref{tab:results},
+Figure~\ref{fig:roc_pr}): XGBoost reaches PR-AUC 0.312 (95\,\% CI $[0.310, 0.315]$) with BSS $= 0.151$ and ECE $= 0.0009$, the stack 0.3125 (ECE $= 0.0006$). Stockfish adds 0.045 PR-AUC to XGBoost and 0.038 to logistic regression.
 
-\begin{figure}[t!]
-  \centering
-  \includegraphics[width=.54\textwidth]{figures/roc_pr}
-  \caption{Test ROC (left) and precision--recall (right) curves over 4,625,657 moves.}
-  \label{fig:roc_pr}
+Logistic regression is well calibrated (ECE $= 0.0019$); naive Bayes
+is poorly calibrated (ECE $= 0.0137$), though not overconfident as we expected: its strong smoothing pulls every probability towards the mean. Boosted
+trees beat the forest (0.288; 0.295 after its wider search), also at equal size, so lowering bias pays
+more than lowering variance, and the network (0.284; 0.295), so the trees seem to miss no smooth effect. Handing the linear models interactions and bends closes part of
+the gap: splines and products lift logistic regression from 0.235 to 0.269, the RBF features the SVM from 0.232
+to 0.249. The stack barely improves on XGBoost alone (0.3125 against 0.3124), which gets by far the largest
+weight. At Max-$F_1$ the stack flags 7.9\,\% of moves and catches 44.9\,\% of blunders at 31.5\,\% precision
+(MCC 0.333); Max-$F_{0.5}$ flags 3.5\,\% at 40.7\,\% precision (lift
+7.39), and the top 1\,\% hold 52.1\,\% blunders (lift 9.46).
+
+\begin{figure}[H]
+  \begin{minipage}[b]{.49\textwidth}
+    \centering
+    \includegraphics[width=.9\textwidth]{figures/roc_pr}
+    \caption{Test ROC (left) and precision--recall (right) curves.}
+    \label{fig:roc_pr}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{.49\textwidth}
+    \centering
+    \includegraphics[width=.9\textwidth]{figures/error_profile}
+    \caption{Errors of the stack at Max-$F_1$: mean features of each outcome (colour: low to high in each row).}
+    \label{fig:errors}
+  \end{minipage}
 \end{figure}
 
-Chess board dynamics and structure are reflected by the model gaps, where logistic regression is well
-calibrated (ECE $= 0.0019$) but peaked at 0.236 PR-AUC without interactions, and Gaussian Naive Bayes
-(0.200 PR-AUC) remains overconfident under correlated features \cite{niculescu2005calibration} (smoothed
-ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming tuned random
-forests (0.288) and neural nets (0.279). Under
-validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1909) flags 8.0\,\% of moves to catch 45.6\,\%
-of blunders at 31.2\,\% precision, cutting accuracy from 94.5\,\% to 91.5\,\% while lifting MCC from 0.000 to
-0.334. Conversely, Max-$F_{0.5}$ (0.3030) alerts on 3.5\,\% at 40.6\,\% precision (7.36$\times$ lift) and the
-top 1\,\% reaches 52.3\,\% precision (9.49$\times$ lift). Stratified and balanced training match closely
-(Goal~4: XGBoost 0.3122 vs.\ 0.3124), and scoring six \emph{context} models on 69,861 unseen random
-games (4,615,279 moves, 5.509\,\% rate) preserves exact rankings ($|\Delta\text{PR-AUC}| \le 0.0018$,
-$|\Delta\text{log loss}| \le 0.0003$).
+\textbf{Goal~4.} We expected balancing to help, as a model then learns undistorted rates, but on the same test
+moves both runs scored almost the same: XGBoost 0.3124 against 0.3122 in PR-AUC; 18 of 32 models gained,
+11 in log loss, by at most 0.005 with the same settings; wider searches repeated on the balanced games moved
+by $-0.002$ to +0.013.
 
-\section{Feature Attribution and Symbolic Rules}
-\label{sec:importance}
 
-\begin{table}[t!]
+\begin{table}[H]
   \centering\scriptsize\setlength{\tabcolsep}{4pt}
-  \caption{XGBoost 5M-move group ablation and permutation share (33 columns).}
+  \caption{Feature groups in XGBoost: left out or alone (refitted on 5M moves), shuffled (full model).}
   \label{tab:ablation}
   \begin{tabular}{@{}lrrrrr@{}}
     \toprule
@@ -546,143 +550,135 @@ $|\Delta\text{log loss}| \le 0.0003$).
     History (12 kept) & 0.271 & 0.1618 & 0.220 & 0.1767 & 18\,\% \\
     Evaluation (1 kept) & 0.295 & 0.1599 & 0.105 & 0.1986 & 30\,\% \\
     Board (3 kept) & 0.297 & 0.1589 & 0.104 & 0.1983 & 8\,\% \\
-    Rating (1 kept) & 0.302 & 0.1582 & 0.071 & 0.2116 & 4\,\% \\
+    Rating (1 kept) & 0.302 & 0.1582 & 0.070 & 0.2116 & 4\,\% \\
     Game (3 kept) & 0.308 & 0.1569 & 0.077 & 0.2046 & 3\,\% \\
     Clock (6 kept) & 0.307 & 0.1569 & 0.089 & 0.2023 & 2\,\% \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Stockfish features contribute the most to predictive performance. Removing them causes the largest drop in
-Table~\ref{tab:ablation} (PR-AUC 0.309 to 0.264), followed by history (0.271), whereas clock, rating, and
-game context contribute little marginal signal once tactical sharpness and prior errors are known. The depth-4
-CART tree (16 leaves, PR-AUC 0.198, log loss 0.1764) omits clock and rating entirely and its root tests
-\texttt{opp\_last\_loss} $> 0.19$, peaking at
-35.45\,\% blunders across 381,295 training moves (6.4$\times$ baseline) with \texttt{opp\_blunders} $> 0.50$,
-\texttt{sf\_gap\_5} $> 0.17$, and \texttt{sf\_gap\_2} $> 0.10$, while falling to 0.32\,\% across 3,174,411
-quiet moves (\texttt{sf\_share\_blunder} $\le 0.60$, clean 5-move history, worst loss $\le 4$\,pp; 0.00\,\%
-when \texttt{eval\_wp} $\le 0.07$).
+\textbf{What carries the signal.} Removing the Stockfish features causes the largest drop (Table~\ref{tab:ablation}), followed by history; clock, rating and game add little once we know how many moves lose and who erred. A separate depth-4
+tree (16 leaves, PR-AUC 0.198) omits clock and rating and its root asks whether the opponent's
+last move lost more than 19 points of win probability. Its leaf rate peaks at 35.56\,\% blunders across 381,288
+training moves (6.5 times the average) when the opponent has blundered before and the second- and
+fifth-best moves lose more than 10 and 17 points, and is only 0.32\,\% across 3,172,881 calm moves (at most 60\,\% of moves lose, no
+earlier own loss over 4 points, the opponent's last at most 19).
 
-\section{Error Analysis, Subgroups, and Prior Work}
-\label{sec:errors}
 
-\begin{figure}[t!]
-  \centering
-  \includegraphics[width=.62\textwidth]{figures/error_profile}
-  \caption{\texttt{ensemble/stack} errors at Max-$F_1$ (0.1909): recall (left) and cell means (right).}
-  \label{fig:errors}
-\end{figure}
+\textbf{Errors.} At Max-$F_1$, the stack catches 114,534 blunders and misses 140,291, with 249,040 false alarms
+and 4,121,792 quiet moves. Misses are mostly in calm play (Figure~\ref{fig:errors}): earlier
+moves, more time left, level positions, higher ratings and a sound opponent. By subgroup, recall is lowest,
+34.5--35.0\,\%, when the mover is behind, in openings and from a rating of 2,000. False alarms look like caught blunders (on average the opponent's
+last move lost 20.1 points; 33.0 legal moves), but the mover finds the right reply. In all 26 subgroups (goal~3) the stack cuts
+log loss by 16.2--56.1\,\% against the baseline (PR-AUC 0.268--0.461 vs.\ 0.017--0.153). By speed, the stack's PR-AUC is 5.5 to
+5.8 times the blunder rate everywhere, so no speed is clearly easier to foresee.
 
-At Max-$F_1$, \texttt{ensemble/stack} flags 372,330 moves (8.0\,\%): 116,267 caught blunders, 138,558 misses,
-256,063 false alarms, and 4,114,769 quiet moves (Figure~\ref{fig:errors}). Misses happen in calm states—earlier
-moves (22.1 vs.\ 24.2), higher clocks (57.1\,\% vs.\ 51.2\,\%), equal evaluations (0.550 vs.\ 0.642), higher
-Elo (1,594 vs.\ 1,465), and sound opponent play (\texttt{opp\_last\_loss} 0.050 vs.\ 0.227)—explaining lowest
-recall in openings (35.4\,\%) and 2000+ games (35.6\,\%). False alarms resemble caught blunders pre-move
-(\texttt{opp\_last\_loss} 0.198, \texttt{legal\_moves} 32.9) where the mover finds the defence. Across all 26
-subgroups (Goal~3), \texttt{ensemble/stack} cuts log loss by 16.3\,\% to 56.2\,\% vs.\
-\texttt{bucket\_rate/month} (PR-AUC 0.268--0.459 vs.\ 0.017--0.153).
-
-These findings confirm \citet{anderson2017error}—position difficulty dominates skill and time on modern
-Lichess play—while adding recent move history, especially immediately preceding opponent blunders, as a dynamic
-signal omitted in cross-sectional models. Unlike move-matching networks such as Maia and Maia-2
-\cite{mcilroyyoung2020maia,tang2024maia2}, calibrated risk prediction under PR-AUC makes the empirical
-bucket rate our direct benchmark.
+\textbf{State of the art.} The closest work, \citet{anderson2016error}, predicts blunders in endgames with at most six
+pieces, on test moves that are half blunders: a decision tree reached 75\,\% accuracy with all features, but only
+55\,\% from skill and 53\,\% from time left, so the difficulty of the position outweighed both. Accuracy on such a
+sample cannot be set against our PR-AUC on all moves, but our models agree and add the recent course of the
+game, above all the opponent's last error. \citet{regan2011intrinsic} give every move a probability from
+its engine evaluation and two skill parameters to rate players, not to warn of single blunders. We found no
+public benchmark for this task.
 
 % ======================================================================================================
 % Checklist: result critically evaluated, compared with the baselines, what it means for the problem.
 \chapter{Results}
 \label{ch:results}
 
-Yes, a blunder can be foreseen in part before the move is played. On 70,000 unseen games, XGBoost with our
-engine features reaches a PR-AUC of 0.312 (0.313 with stacking) against 0.083 for the blunder rate per speed,
-rating and time left, with a log loss a quarter lower (goal~1). The signal lies in the position and the course of the
-game, not in the clock: how many moves lose is the strongest group of features, the last moves of both players the
-second, and the readable tree says the same in rules (goal~2). The lead holds in every speed, rating band, game
-phase and band of time left (goal~3). Balancing the training games changed no model (goal~4).
+Yes, a blunder can be foreseen in part before the move is played. Goal~1 is met: every learner beats the baseline
+and the best simple rule, and XGBoost with Stockfish features reaches a test PR-AUC of 0.312 (the stack 0.3125)
+against the baseline's 0.083, with a log loss a quarter lower. The signal lies in the position and the course of the
+game, much less in the clock: how many moves lose and the last moves of both players carry most of the signal, and the
+readable tree says the same in rules (goal~2). The lead holds in every speed, rating band, game
+phase and band of time left (goal~3). Balanced training games made almost no
+difference (goal~4).
+
+\textbf{Discussion.} Three findings stand out. Most of the signal needs no search of our own: without our Stockfish
+features, XGBoost still reaches 0.267, four fifths of the way from the baseline to our best model, from what the
+game record holds (clocks, ratings, the evaluation and the last moves). Blunders cluster: right after the opponent lost more than 20 points of
+win probability, the rate is six times higher (27.9 against 4.4\,\%), and the readable tree asks nearly this
+first (19 points); the mover must now find the reply
+that punishes the error. Time pressure matters less than expected: the rate rises when little time is left
+(8.0 against 4.8\,\%), but the clock adds little once the position and the course of the game are known
+(Table~\ref{tab:ablation}).
 
 \textbf{Limitations.} Only analysed games have labels, and players do not choose at random which games to
 analyse, so our rates may differ from those of all games. The labels come from Lichess's server analysis, our
-engine features from a shallower search. One month cannot show changes over time, and the same players occur in
-training and test games, so a model may partly learn their habits; a split by player would test this.
+engine features from a shallower search. The rate moves between
+months (5.51\,\% in September, 4.99\,\% in August), so a model would need recalibrating for another month. The same players occur in training and test games, so a model may partly learn their
+habits.
 
-\textbf{Use.} A lift of 6.67 ranks the dangerous moments of a game well enough for a broadcast or a
-training tool (Chapter~\ref{ch:goals}), such as the move after the opponent's mistake. It is no reliable warning
-before every blunder: at its cut-off the model catches 46\,\% of them, and two of three flagged moves are
-fine.
+\textbf{Use.} With a lift of 6.67 in its top 5\,\%, the stack ranks the dangerous moments of a game, such as the
+move after the opponent's mistake, well enough for a broadcast or a training tool, but it is no reliable warning:
+at Max-$F_1$ it catches 45\,\% of blunders, and two of three flagged moves are fine.
 
-\textbf{Future work.} Each limitation suggests a next step: a split by player would show whether the model
-learns habits, further months would show changes over time, and using different agents or engines for the features would
-close the gap to the labels. Misses happen in calm positions (Section~\ref{sec:errors}), so features
-that capture the plan behind a move, not only its loss, may raise recall there. As there are limitations to the hardware and time available to us,
-and as some of the methods are outside the scope of the course, we leave these steps to future work.
+\textbf{Future work.} A split by player, further months and deeper engine searches would test habits, changes
+over time and the gap to the labels; features for a move's plan may catch the misses in calm play.
 
+\clearpage
 \bibliography{references}
 
 % ======================================================================================================
-% Appendix on page 13 (allowed by the lecturer): how to get the results from GitHub, and the runtime.
+% Appendix, one page (allowed by the lecturer): the keys of our server and how to get the data.
 \clearpage
 \appendix
-\chapter{Reproducing the Results}
-\label{app:reproduce}
+\chapter{Getting the Data}
+\label{app:data}
+\lstset{basicstyle=\ttfamily\footnotesize, aboveskip=4pt, belowskip=6pt}
+\sloppy % long file names in the text break the line instead of running into the margin
 
-\textbf{Code and setup.} Everything is in \texttt{github.com/BlackSamuron0305/Data-Mining-UNI\_Mannheim}.
-We use the package manager \texttt{uv}; Python 3.14 and the exact package versions come from \texttt{uv.lock}.
-\begin{lstlisting}
-git clone https://github.com/BlackSamuron0305/Data-Mining-UNI_Mannheim.git
-cd Data-Mining-UNI_Mannheim
-uv sync                       # installs Python and the packages into .venv
-cp .env.example .env          # fill in the keys of our server (needed to download data)
-uv run pytest                 # optional check on small made-up games, no data needed
+Our data does not fit into Ilias: the two raw months and everything our code built from them take about
+81\,GB, so we keep them on our own server. As discussed and approved by you in our coaching session, this one-page appendix shows which keys to use,
+what the server holds and how to get it.
+
+\textbf{Keys.} Save these lines as a file \texttt{.env} in the folder of our code, which we submitted with this
+report in Ilias; the commands below need the package manager \texttt{uv}.
+\begin{lstlisting}[escapeinside={(*}{*)}]
+LICHESS_S3_ENDPOINT=https://lichess-data.sandouk.net
+LICHESS_S3_BUCKET=lichess
+LICHESS_S3_ACCESS_KEY=(*\accesskey*)
+LICHESS_S3_SECRET_KEY=(*\secretkey*)
 \end{lstlisting}
-\texttt{config.yaml} decides where the pipeline starts (\texttt{data.start\_with}): the chosen step is downloaded
-from our server, every later step is computed, and a step whose result is up to date is skipped, so a stopped
-run continues. \texttt{uv run python -m src.pipeline --dry-run} shows what would be downloaded and computed.
 
-\textbf{Option A: only the results (no training).} Download the finished runs, then score them.
-\begin{lstlisting}
-uv run python -m src.common.server list      # what the server holds
-uv run python -m src.common.server download  # the steps chosen in config.yaml
-uv run python -m src.05_evaluation.validate  # all scores, tables, figures -> data/05_evaluation/stratified/
-\end{lstlisting}
-The scores of the paper are in \texttt{data/05\_evaluation/stratified/} (start with \texttt{summary.md};
-\texttt{differences.csv} holds the paired intervals, \texttt{decisions.md} the changes that held), the figures in
-its \texttt{figures/} folder. \texttt{validate --bootstrap 200} gives the same tables with wider intervals, faster.
-
-\textbf{Option B: retrain every model.} Start from the tables of step~3 (\texttt{start\_with:
-03\_transformation}); the games and the Stockfish columns are then downloaded, not recomputed.
-\begin{lstlisting}
-uv run python -m src.pipeline    # fills data/ up to step 3
-bash run_models.sh               # tuning of all 8 methods, ablation, balanced run, validation, importance
-bash run_improvements.sh         # Model Improvement Study: variants, ensemble, learning curves, decisions
-\end{lstlisting}
-\texttt{DEVICE=cuda} runs XGBoost on an NVIDIA GPU, \texttt{FEATURES=context} the runs without Stockfish, and
-\texttt{SMOKE=1 bash run\_improvements.sh} checks the whole batch on 3,000 games.
-
-\textbf{Option C: from the raw month.} \texttt{start\_with: raw} downloads the Lichess file of September 2026
-(about 30\,GB); \texttt{stockfish: compute} also runs the engine (needs \texttt{STOCKFISH\_PATH} in \texttt{.env}).
-
-\begin{table}[h!]
-  \centering\small
-  \begin{tabularx}{\textwidth}{@{}Xlr@{}}
+\textbf{What the server holds.} One part per step of the process (Figure~\ref{fig:process}):
+\begin{center}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}lXr@{}}
     \toprule
-    What is run & Needs & Estimated time\\
+    Step & Content & Size \\
     \midrule
-    \texttt{uv run pytest} & nothing & 15\,s\\
-    Option A: download and \texttt{validate} & disk space$^a$ & 30--60\,min\\
-    Option B: \texttt{pipeline} from step~3 & download & 5--15\,min\\
-    Option B: \texttt{run\_models.sh} & 16+ cores, 32\,GB RAM & 6--12\,h\\
-    Option B: \texttt{run\_improvements.sh} & 32 threads, 62\,GB RAM & 7.5\,h$^b$\\
-    Option C: month cleanup, selections, move extraction & 30\,GB disk & about 1\,h\\
-    Option C: Stockfish on all moves (\texttt{stockfish: compute}) & 16 cores & about 15\,h$^c$\\
+    raw data & the Lichess files of September and August 2026 (compressed PGN) & 59.4\,GB \\
+    1 Selection & counts and blunder rates of the month; the selected games of each run & 0.7\,GB \\
+    2 Preprocessing & one row per move with every feature; the Stockfish columns & 3.1\,GB \\
+    3 Transformation & the tables the models read & 2.1\,GB \\
+    4 Data mining & every training run: settings, model, predictions of the validation and test games
+      & 15.6\,GB \\
+    5 Evaluation & scores, tables and figures of both runs & 0.02\,GB \\
+    \midrule
+    all & & 80.9\,GB \\
     \bottomrule
   \end{tabularx}
-  \caption{Runtimes on one desktop (16 cores, 32 threads); the unmarked ones are estimates. $^a$ Depends on the
-  connection. $^b$ Measured: 1 Dec 21:16 to 2 Dec 04:48, with earlier runs skipped. $^c$ Measured, about 250 core-hours.}
-  \label{tab:runtime}
-\end{table}
+\end{center}
 
-The time of Option~B depends mostly on the tuning of random forest, network and SVM, which scale with cores and
-memory; without Stockfish (\texttt{FEATURES=context}) the runs are shorter. The seed is fixed, so a rerun on the
-same data reproduces the scores up to the thread order of the libraries.
+\textbf{Download.} One script for each part:
+\begin{lstlisting}
+uv run python pull_data_result.py   # steps 1 to 5: data and results, about 22 GB
+uv run python pull_raw_data.py      # the raw months, about 59 GB
+\end{lstlisting}
+Both write into the same folders our code writes to, so the later steps cannot tell a
+downloaded file from a computed one. Every file of steps 1 to 5 is checked against its checksum, and a file that is
+already there is skipped, so a stopped download continues. Both take the files from our server; the raw months
+are the same files as on Lichess, which publishes their checksums. Only September is needed to rerun our work; August serves only the comparison of the two months.
+
+\textbf{Scores of the paper.} After the first script, these commands (in bash) compute the scores, tables and
+figures of the balanced run, the one in this paper, and its comparison with the stratified run (goal~4). The
+README of our code explains how to rerun every step.
+\begin{lstlisting}
+export IE500_SELECTION=stratified_balanced
+uv run python -m src.05_evaluation.validate --reference xgboost/engine_tuned
+uv run python -m src.05_evaluation.validate --with stratified \
+    --reference xgboost/engine_tuned
+\end{lstlisting}
 
 \end{document}

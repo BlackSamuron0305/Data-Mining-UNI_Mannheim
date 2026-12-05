@@ -39,7 +39,8 @@ def boards_of(pgn: str) -> tuple[str, list[chess.Board]]:
     board = game.board()
     out = []
     for node in game.mainline():
-        out.append(board.copy(stack=True))     # the position before the move, with its history
+        # the position before the move, with its history
+        out.append(board.copy(stack=True))
         board.push(node.move)
     return gid, out
 

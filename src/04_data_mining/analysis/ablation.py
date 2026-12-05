@@ -1,31 +1,18 @@
 """Feature-group ablation: one model fitted with all features, without each group, and with each group alone.
 
-Usage:  uv run python -m src.04_data_mining.ablation [--method xgboost|gradient_boosting] [--features context|engine]
+Usage:  uv run python -m src.04_data_mining.analysis.ablation [--method xgboost|gradient_boosting] [--features context|engine]
             [--device cpu|cuda] [--max-games N]
 
 Uses the settings of the tuned run <method>/<features>_tuned if it exists, else the defaults, and writes
 data/04_data_mining/<selection>/ablation/<method>_<features>_<variant>/.
 """
 import argparse
-import json
 import time
 
-from src.config import RUNS_DIR
-from .common import TUNING, cap_moves, columns, folds, groups_of, load, predictions, save_run
-from .tune import fit_options, method_module
+from ..common import TUNING, cap_moves, columns, folds, groups_of, load, predictions, save_run
+from ..tuning.tune import fit_options, method_module, tuned_settings
 
 METHOD = "ablation"
-
-
-def settings_of(method, feature_set):
-    """The settings to use and where they come from."""
-    mod = method_module(method)
-    path = RUNS_DIR / method / f"{feature_set}_tuned" / "run.json"
-    if path.exists():
-        params = dict(mod.DEFAULTS)
-        params.update(json.loads(path.read_text(encoding="utf-8"))["params"])
-        return params, str(path.parent)
-    return dict(mod.DEFAULTS), "defaults"
 
 
 def variants(feature_set):
@@ -49,8 +36,7 @@ def main():
 
     mod = method_module(args.method)
     fit_moves = TUNING.get("ablation_max_moves")
-    params, source = settings_of(args.method, args.features)
-    params.pop("device", None)
+    params, source = tuned_settings(args.method, args.features)
     params.update(fit_options(args.method, args.device))
     todo = variants(args.features)
     fit_df, valid = folds(load("train", args.features, args.max_games))

@@ -4,6 +4,7 @@ The 12 constrained features and the check behind them (rank correlation by decil
 at the end of the file.
 """
 import argparse
+import importlib
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -14,9 +15,12 @@ from src.config import RUNS_DIR, TARGET
 from src.common.plot_style import INK, MUTED, WIDTH, save
 
 MONOTONE = {
-    "sf_share_blunder": 1,        # share of the legal moves that lose a lot: a harder position
-    "sf_gap_2": 1,                # the best move stands out from the second: only one move holds
-    "sf_n_close": -1,             # moves close to the best: many ways to stay safe
+    # share of the legal moves that lose a lot: a harder position
+    "sf_share_blunder": 1,
+    # the best move stands out from the second: only one move holds
+    "sf_gap_2": 1,
+    # moves close to the best: many ways to stay safe
+    "sf_n_close": -1,
     "own_loss_recent": 1,
     "own_loss_mean": 1,
     "own_loss_max": 1,
@@ -24,10 +28,11 @@ MONOTONE = {
     "own_mistakes": 1,
     "opp_loss_recent": 1,
     "opp_mistakes": 1,
-    "own_moves_since_error": -1,  # a calm stretch since the player's last error
+    # a calm stretch since the player's last error
+    "own_moves_since_error": -1,
     "mover_elo": -1,
 }
-# qualify by the numbers, but left free on purpose (see above)
+# qualify by the numbers, but left free on purpose
 TIME = ("clock", "clock_rel", "clock_diff", "own_last_spent", "own_spent_recent", "opp_last_spent")
 DECILES = 10
 MIN_STEPS = 8 / 9
@@ -94,8 +99,6 @@ def decile_figure(df, features, by="speed"):
 
 
 def main():
-    import importlib
-
     common = importlib.import_module("src.04_data_mining.common")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--features", choices=["context", "engine"], default="engine")
@@ -105,7 +108,7 @@ def main():
     cols = [c for c in common.columns(args.features) if c not in common.CATEGORICAL]
     df, _ = common.folds(common.load("train", cols + ["speed"], args.max_games))
     table = directions(df, cols)
-    out = RUNS_DIR / "monotone"
+    out = RUNS_DIR / "dropped" / "monotone"
     out.mkdir(parents=True, exist_ok=True)
     table.to_csv(out / "directions.csv", index=False)
     print(table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))

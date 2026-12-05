@@ -7,7 +7,9 @@
                sf_wp_best before it minus (1 - sf_wp_best of the next position), errors counted by the same thresholds
 
 Nothing of the label's engine run is left in "independent": what a tool that runs its own engine during the game
-would have. Train on a sample of training games, early stopping on held-out training games, score on all test games.
+would have. Score on all test games. The same hash u() picks the sample of training games (the --train-games
+lowest) and the held-out games for early stopping (u < 0.1), so a large part of the sample is held out: on the
+stratified run 28,284 of the 60,000 games are held out and 31,716 are fitted.
 
 Usage (from the repository): uv run python -m experiments.stockfish_leakage.independent_engine [--train-games 60000]
 """

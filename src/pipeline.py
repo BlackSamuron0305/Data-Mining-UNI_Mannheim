@@ -1,13 +1,14 @@
-"""Fill data/ as config.yaml says (data:): download the chosen step from our server, then compute every step after
-it, up to step 3 (transformation). Steps 4 and 5 follow with: bash run_models.sh
+"""Fill data/ up to step 3 (transformation): compute every part that is not there yet, from the raw month (downloaded
+from Lichess if it is missing); the Stockfish columns come from our server. Steps 4 and 5 follow with:
+bash src/06_runs/run_models.sh and bash src/06_runs/run_improvements.sh
 
 Usage:  uv run python -m src.pipeline [--dry-run]
         uv run python -m src.01_selection [--dry-run]       step 1 alone (its __main__.py)
         uv run python -m src.02_preprocessing [--dry-run]   step 2 alone
 
 A part is skipped if its result is there and newer than everything it reads; so a stopped run continues, and after
-a change only the parts that depend on it run again. Steps 2 and 3 run for the stratified run and for the balanced
-run (stratified_balanced, the balancing experiment).
+a change only the parts that depend on it run again. Steps 2 and 3 run for both runs: the balanced run
+(stratified_balanced, the run of the paper) and the stratified run.
 """
 import argparse
 import importlib
@@ -20,9 +21,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from src.config import (CFG, COMPARISON_DIR, DATA, DOWNLOADED, MONTH_DIR, MONTH_NAMES, PREPROCESSING_ROOT, RAW_FROM,
-                        SELECTION_ROOT, SELECTIONS, START_WITH, STATES, STEPS, STOCKFISH, STOCKFISH_DIR,
-                        TRANSFORMATION_ROOT)
+from src.config import (CFG, COMPARISON_DIR, DATA, MONTH_DIR, MONTH_NAMES, PREPROCESSING_ROOT, SELECTION_ROOT,
+                        SELECTIONS, STEPS, TRANSFORMATION_ROOT)
 
 filters = importlib.import_module("src.01_selection.month.filters")
 RUNS = ["stratified", "stratified_balanced"]
@@ -46,16 +46,22 @@ def leakage_checked(path: Path) -> bool:
 
 @dataclass
 class Step:
-    state: str                              # the step its result belongs to
+    # the step its result belongs to
+    state: str
     name: str
     module: str
     selection: str | None
-    stamp: Callable[[], float | None]       # when its result was written (None: not there)
-    reads: list[str] = field(default_factory=list)   # the parts whose results it reads
-    ok: Callable[[], bool] = lambda: True   # a further condition for being done
-    always: bool = False                    # runs every time (it continues by itself where it stopped)
-    env: dict[str, str] = field(default_factory=dict)   # environment of its run
-    args: list[str] = field(default_factory=list)       # command-line options
+    # when its result was written (None: not there)
+    stamp: Callable[[], float | None]
+    # the parts whose results it reads
+    reads: list[str] = field(default_factory=list)
+    # a further condition for being done
+    ok: Callable[[], bool] = lambda: True
+    # runs every time (it continues by itself where it stopped)
+    always: bool = False
+    # the environment and the command-line options of its run
+    env: dict[str, str] = field(default_factory=dict)
+    args: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -69,7 +75,7 @@ def steps() -> dict[str, Step]:
            Step(sel, "blunder rates", "src.01_selection.month.rates", None,
                 lambda: mtime(MONTH_DIR / "rates.csv"), ["cleanup of the month"])]
     for s in SELECTIONS:
-        # the random selection was dropped; it is drawn only as the yardstick of the comparison
+        # the random selection is drawn only as the yardstick of the comparison
         if s == "random":
             module, args = "src.07_abandoned.dropped_approaches.01_selection.random_sampling.select_random", []
         else:
@@ -101,13 +107,8 @@ def steps() -> dict[str, Step]:
             check = final / "leakage_check.json"
             out.append(Step(pre, "leakage check", "src.02_preprocessing.moves.leakage_check", run,
                             lambda c=check: mtime(c), [f"extraction ({run})"], ok=lambda c=check: leakage_checked(c)))
-        reads = [f"extraction ({run})"]
-        if STOCKFISH == "compute":
-            out.append(Step(pre, "Stockfish", "src.02_preprocessing.engine.stockfish", run,
-                            lambda: mtime(STOCKFISH_DIR / "test.parquet"), [f"{run} selection"], always=True))
-            reads.append(f"Stockfish ({run})")
         out.append(Step(pre, "preprocess", "src.02_preprocessing.moves.preprocess", run,
-                        lambda w=work: mtime(w / "clean_test.parquet"), reads))
+                        lambda w=work: mtime(w / "clean_test.parquet"), [f"extraction ({run})"]))
         if first:
             out.append(Step(pre, "inspection", "src.02_preprocessing.reduction.inspection", run,
                             lambda f=final: mtime(f / "inspection" / "inspection.json"), [f"preprocess ({run})"]))
@@ -152,44 +153,31 @@ def run_step(step: Step) -> None:
     print(f"--- {step.key} done in {(time.time() - t0) / 60:.1f} min")
 
 
-def plan(only: str | None = None) -> tuple[list[str], list[str]]:
-    """The steps computed here and the steps downloaded first. Without `only`, as data: in config.yaml says. With a
-    step as `only` (e.g. 01_selection), that step is computed whatever data.start_with says, after the earlier steps
-    that config.yaml takes from our server."""
+def plan(only: str | None = None) -> list[str]:
+    """The steps computed here: all three, or only the one given (e.g. 01_selection)."""
     if only is None:
-        return STATES[STATES.index(START_WITH) + 1:], DOWNLOADED
+        return list(STEPS)
     if only not in STEPS:
         raise ValueError(f"unknown step {only!r}: one of {', '.join(STEPS)}")
-    return [only], [s for s in DOWNLOADED if STEPS.index(s) < STEPS.index(only)]
+    return [only]
 
 
 def run(only: str | None = None, dry_run: bool = False) -> None:
-    """Download what plan() says, then run every part that is not done, in order."""
-    computed, downloaded = plan(only)
+    """Run every part of the steps of plan() that is not done, in order."""
+    computed = plan(only)
     every = steps()
     todo = [s for s in every.values() if s.state in computed]
     keys = {s.key for s in todo}
-    if only is None:
-        print(f"start with: {START_WITH}; downloaded: {', '.join(downloaded) or 'nothing'}; "
-              f"computed: {', '.join(computed) or 'nothing'}")
-    else:
-        print(f"computed: {only}; downloaded first: {', '.join(downloaded) or 'nothing'}")
-    if "01_selection" in computed:
-        print(f"raw month from {RAW_FROM}")
-    if "02_preprocessing" in computed:
-        print(f"Stockfish columns: {STOCKFISH}")
+    print(f"computed: {', '.join(computed)}")
     for step in todo:
         mark = "always" if step.always else "done" if is_done(step, every, keys) else "to do"
         print(f"  [{mark:6s}] {step.key}")
     if dry_run:
         return
 
-    if downloaded:
-        from src.common.server import download
-        download(downloaded)
-    if START_WITH != "raw" and (MONTH_DIR / "cleanup.json").exists() and not cleanup_matches():
+    if "01_selection" not in computed and (MONTH_DIR / "cleanup.json").exists() and not cleanup_matches():
         sys.exit("the selected games on this computer come from a cleanup with other filters than src/settings.py: "
-                 "start with raw, or download a step made with the current filters")
+                 "run uv run python -m src.01_selection first")
     for step in todo:
         if is_done(step, every, keys):
             print(f"--- skip {step.key}: already in {DATA.name}/ and up to date")
@@ -197,7 +185,7 @@ def run(only: str | None = None, dry_run: bool = False) -> None:
         print(f"--- {step.key}: python -m {step.module} {' '.join(step.args)}".rstrip())
         run_step(step)
     if only is None:
-        print("data/ is ready up to step 3. Next: bash run_models.sh (training and evaluation)")
+        print("data/ is ready up to step 3. Next: bash src/06_runs/run_models.sh (training and evaluation)")
     else:
         print(f"{only} is done: {DATA.name}/{only}/")
 
@@ -206,13 +194,13 @@ def step_main(step: str) -> None:
     """The command of one step (python -m src.<step>, its __main__.py): its parts in order, skipping those done."""
     ap = argparse.ArgumentParser(description=f"Run step {step}: every part in order; a part whose result is there "
                                              "and newer than what it reads is skipped.")
-    ap.add_argument("--dry-run", action="store_true", help="only show what would be downloaded and computed")
+    ap.add_argument("--dry-run", action="store_true", help="only show what would be computed")
     run(step, ap.parse_args().dry_run)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dry-run", action="store_true", help="only show what would be downloaded and computed")
+    ap.add_argument("--dry-run", action="store_true", help="only show what would be computed")
     run(dry_run=ap.parse_args().dry_run)
 
 
