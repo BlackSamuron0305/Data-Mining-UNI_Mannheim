@@ -535,13 +535,14 @@ Raw accuracies cannot be a metric because 94.5\,\% of the moves are non-blunders
 blunders would easily achieve 94.5\,\% accuracy and has zero recall and $F_1$. Accuracies below are
 reported solely to document this paradox, and we instead tune PR-AUC \cite{saito2015prc}, log loss, Brier
 Skill Score (BSS) vs.\ \texttt{bucket\_rate}, and 20-bin ECE \cite{guo2017calibration}. Downstream
-trade-offs use validation cut-offs ($F_1$, $F_{0.5}$, top-$K\%$ budgets) and MCC with 1,000-game bootstrap
-intervals.
+trade-offs use validation cut-offs ($F_1$, $F_{0.5}$, top-$K\%$ budgets) and MCC, while model comparisons
+and Chapter~\ref{ch:mining}'s keep rule rely on 1,000-game bootstrap intervals (paired game-level
+differences on validation).
 
 \section{Model Comparison and Operating Policies}
 \label{sec:results}
 
-% Uniform Optuna-tuned runs on the final 2026-11-30 S3 cluster tables (4,625,657 test moves).
+% Uniform Optuna-tuned runs on the Dec 2 (2026-12-02) S3 cluster tables (4,625,657 test moves).
 \begin{table}[t!]
   \centering\scriptsize\setlength{\tabcolsep}{3.2pt}
   \caption{Optuna-tuned test scores on 4,625,657 moves (\emph{final}: engine features with what each learner
@@ -592,10 +593,10 @@ features, as the SVM's kernel approximation confirms (0.232 to 0.244). Gaussian 
 ECE $= 0.0138$). Boosted trees model interactions and missingness natively, outperforming random forests
 (0.288; 0.298 with its second search and every blunder) and neural nets (0.279; 0.289 over five
 seeds). Under
-validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1909) flags 8.0\,\% of moves to catch 45.6\,\%
-of blunders at 31.2\,\% precision, cutting accuracy from 94.5\,\% to 91.5\,\% while lifting MCC from 0.000 to
-0.334. Conversely, Max-$F_{0.5}$ (0.3030) alerts on 3.5\,\% at 40.6\,\% precision (7.36$\times$ lift) and the
-top 1\,\% reaches 52.3\,\% precision (9.49$\times$ lift). Stratified and balanced training match closely
+validation cut-offs for \texttt{ensemble/stack}, Max-$F_1$ (0.1879) flags 8.2\,\% of moves to catch 46.1\,\%
+of blunders at 30.9\,\% precision, cutting accuracy from 94.5\,\% to 91.4\,\% while lifting MCC from 0.000 to
+0.333. Conversely, Max-$F_{0.5}$ (0.3040) alerts on 3.5\,\% at 40.6\,\% precision (7.37$\times$ lift) and the
+top 1\,\% reaches 52.2\,\% precision (9.48$\times$ lift). Stratified and balanced training match closely
 (Goal~4: XGBoost 0.3122 vs.\ 0.3124), and scoring six \emph{context} models on 69,861 unseen random
 games (4,615,279 moves, 5.509\,\% rate) preserves exact rankings ($|\Delta\text{PR-AUC}| \le 0.0018$,
 $|\Delta\text{log loss}| \le 0.0003$).
@@ -641,24 +642,23 @@ when \texttt{eval\_wp} $\le 0.07$).
 \begin{figure}[t!]
   \centering
   \includegraphics[width=.62\textwidth]{figures/error_profile}
-  \caption{\texttt{ensemble/stack} errors at Max-$F_1$ (0.1909): recall (left) and cell means (right).}
+  \caption{\texttt{ensemble/stack} errors at Max-$F_1$ (0.1879): recall (left) and cell means (right).}
   \label{fig:errors}
 \end{figure}
 
-At Max-$F_1$, \texttt{ensemble/stack} flags 372,330 moves (8.0\,\%): 116,267 caught blunders, 138,558 misses,
-256,063 false alarms, and 4,114,769 quiet moves (Figure~\ref{fig:errors}). Misses happen in calm states—earlier
-moves (22.1 vs.\ 24.2), higher clocks (57.1\,\% vs.\ 51.2\,\%), equal evaluations (0.550 vs.\ 0.642), higher
-Elo (1,594 vs.\ 1,465), and sound opponent play (\texttt{opp\_last\_loss} 0.050 vs.\ 0.227)—explaining lowest
-recall in openings (35.4\,\%) and 2000+ games (35.6\,\%). False alarms resemble caught blunders pre-move
-(\texttt{opp\_last\_loss} 0.198, \texttt{legal\_moves} 32.9) where the mover finds the defence. Across all 26
-subgroups (Goal~3), \texttt{ensemble/stack} cuts log loss by 16.3\,\% to 56.2\,\% vs.\
-\texttt{bucket\_rate/month} (PR-AUC 0.268--0.459 vs.\ 0.017--0.153).
+At Max-$F_1$, \texttt{ensemble/stack} flags 379,651 moves (8.2\,\%): 117,463 caught blunders, 137,362 misses,
+262,188 false alarms, and 4,108,644 quiet moves (Figure~\ref{fig:errors}). Misses happen in calm states—earlier
+moves (22.1 vs.\ 24.2), higher clocks (57.1\,\% vs.\ 51.3\,\%), equal evaluations (0.549 vs.\ 0.642), higher
+Elo (1,594 vs.\ 1,466), and sound opponent play (\texttt{opp\_last\_loss} 0.050 vs.\ 0.225)—explaining lowest
+recall in openings (35.9\,\%) and 2000+ games (36.2\,\%). False alarms resemble caught blunders pre-move
+(\texttt{opp\_last\_loss} 0.196, \texttt{legal\_moves} 33.0) where the mover finds the defence. Across all 26
+subgroups (Goal~3), \texttt{ensemble/stack} cuts log loss by 16.2\,\% to 56.2\,\% vs.\
+\texttt{bucket\_rate/month} (PR-AUC 0.268--0.458 vs.\ 0.017--0.153).
 
 These findings confirm \citet{anderson2017error}—position difficulty dominates skill and time on modern
 Lichess play—while adding recent move history, especially immediately preceding opponent blunders, as a dynamic
-signal omitted in cross-sectional models. Unlike move-matching networks such as Maia and Maia-2
-\cite{mcilroyyoung2020maia,tang2024maia2}, calibrated risk prediction under PR-AUC makes the empirical
-bucket rate our direct benchmark.
+signal omitted in cross-sectional models. Because our task predicts calibrated pre-move blunder risk under
+PR-AUC rather than exact move choice, the empirical bucket rate serves as our direct benchmark.
 
 % ======================================================================================================
 % Checklist: result critically evaluated, compared with the baselines, what it means for the problem.
