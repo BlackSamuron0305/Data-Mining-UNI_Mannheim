@@ -299,8 +299,8 @@ games as drawn, the \emph{balanced run} on balanced ones. Both runs scored almos
 and compare it with 20 fresh stratified draws. The stratified run's training games ($\chi^2 = 1{,}034$
 over 743 buckets with blunders) lie within the draws' 5th to 95th percentile (918--1,044): as close to the
 month as chance allows. Balancing replaced 9,153 test games (in 10,526 swaps) and 6.8\,\% of the training games
-and removed almost all deviation ($\chi^2 = 49.2$ over 695 buckets for the test games, 31.6 over 736 for the
-training games). Training and test parts hold 280,000 and 70,000 games, 18.5 and 4.6 million moves.
+and removed almost all deviation ($\chi^2 = 49.2$ over 695 buckets for the test games, 31.6 over 736 for
+training). Training and test parts hold 280,000 and 70,000 games, 18.5 and 4.6 million moves.
 
 \textbf{Limitation.} No draw of whole games can guarantee every bucket: balancing leaves out 10 classical buckets
 below a rating of 750 (11 to 34 moves in the month); a random draw touches even fewer (734, against 746
@@ -465,9 +465,9 @@ first searches, so that only its training games differ, but repeats the wider se
 5.51\,\% blunders) and in their 26 subgroups by speed, rating, game phase, time left and win probability
 (goal~3). As accuracy cannot judge them (Chapter~\ref{ch:data}), we report PR-AUC, log loss, the Brier skill
 score against the baseline (BSS) and the expected calibration error over 20 bins (ECE), with 95\,\% intervals
-from 1,000 bootstrap resamples of the test games. We set no cost matrix, as what a missed blunder costs depends on
+from 1,000 bootstrap resamples of test games. We set no cost matrix, as a missed blunder's cost depends on
 the use (Chapter~\ref{ch:goals}); cut-offs serve different uses instead: the best
-$F_1$ (Max-$F_1$) and $F_{0.5}$, chosen on the validation games, or the top $K$\,\% of moves, judged with the Matthews correlation (MCC) and the
+$F_1$ (Max-$F_1$) and $F_{0.5}$, chosen on validation games, or the top $K$\,\% of moves, judged by the Matthews correlation (MCC) and the
 \emph{lift}, the flagged moves' blunder rate over the average.
 
 \textbf{One hold-out instead of cross-validation.} With 1.9 million validation moves a trial's score
@@ -557,11 +557,11 @@ by $-0.002$ to +0.013.
   \end{tabular}
 \end{table}
 
-\textbf{What carries the signal.} Removing the Stockfish features causes the largest drop (Table~\ref{tab:ablation}), followed by history; clock, rating and game add little once we know how many moves lose and who erred. A separate depth-4
+\textbf{What carries the signal.} Leaving out the Stockfish features costs most (Table~\ref{tab:ablation}), followed by history; clock, rating and game add little once we know how many moves lose and who erred. A separate depth-4
 tree (16 leaves, PR-AUC 0.198) omits clock and rating and its root asks whether the opponent's
-last move lost more than 19 points of win probability. Its leaf rate peaks at 35.56\,\% blunders across 381,288
+last move lost more than 19 points of win probability. Its leaf rate peaks at 35.56\,\% in 381,288
 training moves (6.5 times the average) when the opponent has blundered before and the second- and
-fifth-best moves lose more than 10 and 17 points, and is only 0.32\,\% across 3,172,881 calm moves (at most 60\,\% of moves lose, no
+fifth-best moves lose more than 10 and 17 points, and is only 0.32\,\% in 3,172,881 calm moves (at most 60\,\% of moves lose, no
 earlier own loss over 4 points, the opponent's last at most 19).
 
 
@@ -590,8 +590,7 @@ Yes, a blunder can be foreseen in part before the move is played. Goal~1 is met:
 and the best simple rule, and XGBoost with Stockfish features reaches a test PR-AUC of 0.312 (the stack 0.3125)
 against the baseline's 0.083, with a log loss a quarter lower. The signal lies in the position and the course of the
 game, much less in the clock: how many moves lose and the last moves of both players carry most of the signal, and the
-readable tree says the same in rules (goal~2). The lead holds in every speed, rating band, game
-phase and band of time left (goal~3). Balanced training games made almost no
+readable tree's rules agree (goal~2). The lead holds in all 26 subgroups (goal~3). Balanced training games made almost no
 difference (goal~4).
 
 \textbf{Discussion.} Three findings stand out. Most of the signal needs no search of our own: without our Stockfish
@@ -609,8 +608,7 @@ engine features from a shallower search. The rate moves between
 months (5.51\,\% in September, 4.99\,\% in August), so a model would need recalibrating for another month. The same players occur in training and test games, so a model may partly learn their
 habits.
 
-\textbf{Use.} With a lift of 6.67 in its top 5\,\%, the stack ranks the dangerous moments of a game, such as the
-move after the opponent's mistake, well enough for a broadcast or a training tool, but it is no reliable warning:
+\textbf{Use.} With a lift of 6.67 in its top 5\,\%, the stack ranks the dangerous moments of a game well enough for a broadcast or a training tool, but it is no reliable warning:
 at Max-$F_1$ it catches 45\,\% of blunders, and two of three flagged moves are fine.
 
 \textbf{Future work.} A split by player, further months and deeper engine searches would test habits, changes
