@@ -371,7 +371,7 @@ def formula(slide, x, y, factors, result, prefix):
 
 def slide_designs(prs):
     """How the stratified and the balanced draw work: groups get their share, then games are swapped until the
-    buckets have the month's blunder rates; one bucket as an example, and the distance to the month over all."""
+    buckets have the month's blunder rates; one bucket as an example."""
     slide = new_slide(prs, "Selection: how stratified and balanced draw")
     top, height, w = 1.75, 2.15, 5.03
     # 1 stratified: 28 groups, each gets its share
@@ -408,8 +408,8 @@ def slide_designs(prs):
                        LIGHT), "Balanced in")
     animate(slide, text(slide, x + 3.25, top + 1.08, w - 3.4, 0.95,
                         "kept only if all buckets together get closer to the month", 12, SLATE), "Balanced rule")
-    # 3 one bucket, before and after
-    x, y = R - w, 4.15
+    # 3 one bucket, before and after (the distance over all buckets is a backup slide)
+    x, y = L + (W - w) / 2, 4.15
     animate(slide, text(slide, x, y, w, 0.3, "One bucket: bullet · 1750–2000 · 1:30–2:00 left", 14, NAVY, True),
             "Bucket label", trigger="click")
     animate(slide, box(slide, x, y + 0.4, 1.67, 1.06, [("4.16 %", 28, RED, True), ("drawn", 14, SLATE, False)],
@@ -423,23 +423,6 @@ def slide_designs(prs):
             "Bucket month", trigger="after")
     animate(slide, text(slide, x, y + 1.6, w, 0.33, "Swap a blunder-heavy game for a spare one", 16, SLATE),
             "Bucket note")
-    # 4 all buckets: the distance to the month
-    x = L
-    animate(slide, text(slide, x, y, w, 0.3, "Distance to the month (χ², lower is closer)", 14, NAVY, True),
-            "Chi label", trigger="click")
-    longest = 3.3
-    for i, (name, value, shown, fill) in enumerate([("Stratified", 1034, "1,034", BAR_GREY),
-                                                     ("Balanced", 31.6, "31.6", NAVY)]):
-        row = y + 0.45 + i * 0.62
-        animate(slide, text(slide, x, row + 0.08, 1.05, 0.35, name, 14, SLATE), f"Chi name {i + 1}")
-        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x + 1.2), Inches(row), Inches(longest * value / 1034),
-                                     Inches(0.45))
-        style(bar, fill)
-        animate(slide, bar, f"Chi bar {i + 1}", effect="wipe")
-        animate(slide, text(slide, x + 1.3 + longest * value / 1034, row + 0.08, 1.0, 0.35, shown, 14, DARK, True),
-                f"Chi value {i + 1}")
-    animate(slide, text(slide, x, y + 1.72, w, 0.3, "1,034 is chance: 20 fresh stratified draws give 918–1,044",
-                        12, GREY), "Chi note")
     notes(slide, "Click 1: stratified. A group is a speed times the players' mean rating, 28 groups. Every group gets "
                  "exactly its share of the month, and inside a group the games are drawn at random. "
                  "Click 2: balanced goes finer. A bucket is a speed times the mover's rating times the time left in "
@@ -448,10 +431,8 @@ def slide_designs(prs):
                  "blunder rates. "
                  "Click 3: one bucket: bullet, mover rated 1750 to 2000, 1:30 to 2:00 on the clock. The stratified "
                  "draw had 4.16 percent blunders, 1,935 of 46,485 moves; after the swaps 3.79 percent, 1,788 of "
-                 "47,201 moves, exactly the month. "
-                 "Click 4: over all buckets the distance to the month drops from 1,034 to 31.6. 1,034 is what "
-                 "chance gives: twenty fresh stratified draws lie between 918 and 1,044. We trained every model on "
-                 "both; which one is better comes in the evaluation.")
+                 "47,201 moves, exactly the month. We trained every model on both draws; which one is better "
+                 "comes in the evaluation. (How close each draw is over all buckets: backup slide.)")
 
 
 LEAKS = [
@@ -725,40 +706,74 @@ def slide_engine_pca(prs):
                  "which also keeps them readable.")
 
 
+# What each learner gets per kind of feature (src/03_transformation/encoding.py; the scalers chosen in the final
+# balanced run: Naive Bayes quantile, every other scaled learner standard). A cell spanning both tree columns is
+# written once, with None in the second column.
+TRANSFORM_ROWS = [
+    (("31 numbers", "clock, rating, earlier losses, Stockfish"),
+     ("Scaled", "mean 0, SD 1; Naive Bayes: quantiles to a bell curve"),
+     ("Raw values, no scaling", "a split only asks: above or below a threshold?"),
+     None),
+    (("2 categories", "speed (4 kinds), opening family A–E"),
+     ("One-hot", "one 0/1 column per value"),
+     ("Place in a fixed list", "bullet 0, blitz 1, rapid 2, classical 3"),
+     ("Categories as they are", "the booster splits on them itself")),
+    (("Gaps in numbers", "no earlier move yet, fewer than 5 legal moves"),
+     ("Median + flag", "gap filled, plus a 0/1 \"was missing\" column"),
+     ("Kept as gaps", "each split learns which side they go"),
+     None),
+]
+
+
 def slide_transformation(prs):
-    slide = new_slide(prs, "Transformation: a pipeline per learner", step=2)
-    text(slide, L, 2.0, 6.0, 0.35, "350,000 games, split by game: no game in two parts", 14, GREY)
-    text(slide, 7.3, 2.0, R - 7.3, 0.35, "validation 28,000: tuning, cut-offs  ▼", 14, BLUE, True, align="r")
-    parts = [("fitting games 252,000 · 16.7 M moves", 7.42, NAVY),
-             ("", 0.82, BLUE),
-             ("test 70,000", 2.07, RED)]
-    x = L
-    for label, width, color in parts:
-        box(slide, x, 2.4, width, 0.65, [(label, 15, WHITE, True)], color, shape=MSO_SHAPE.RECTANGLE)
-        x += width
-    text(slide, R - 2.07, 3.1, 2.07, 0.35, "scored once", 14, RED, True, align="c")
-    text(slide, L, 3.55, W, 0.4, "Inside each model's pipeline, learned on the fitting games only", 16, NAVY, True)
-    chips = ["fill gaps + mark them", "scale numbers", "one-hot categories", "learner"]
-    for i, chip in enumerate(chips):
-        x = L + i * 2.62
-        box(slide, x, 4.0, 2.2, 0.7, [(chip, 15, NAVY if i < 3 else WHITE, True)], LIGHT if i < 3 else NAVY)
-        if i < 3:
-            arrow = slide.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, Inches(x + 2.24), Inches(4.2),
-                                           Inches(0.34), Inches(0.3))
-            style(arrow, GREY)
-    text(slide, L, 4.8, W, 0.35, "Trees take the raw values and route gaps themselves.", 13, GREY)
-    box(slide, L, 5.35, 4.9, 0.95, [("No binning", 16, RED, True),
-                                    ("trees find their own thresholds", 13, DARK, False)],
-        WHITE, line=RED)
-    box(slide, L + 5.4, 5.35, 4.91, 0.95, [("No class resampling", 16, RED, True),
-                                           ("keeps the true blunder probability", 13, DARK, False)],
-        WHITE, line=RED)
-    notes(slide, "A fixed tenth of the training games are validation games. They choose every setting, every "
-                 "stopping point and every cut-off, so no setting ever sees the test games. Anything learned "
-                 "from data, like filling gaps or scaling, sits inside each model's pipeline and is fitted on "
-                 "the fitting games only. A gap such as 'no earlier move yet' is filled and marked, so the model "
-                 "still sees it. We do not bin, because trees find their own thresholds, and we do not resample "
-                 "the classes, because that would shift every probability, and we want a true risk.")
+    slide = new_slide(prs, "Transformation: what each learner gets")
+    gap, label_w, top, head_h, row_h = 0.08, 2.35, 1.8, 0.62, 0.86
+    col_w = (W - label_w - 3 * gap) / 3
+    xs = [L + label_w + gap + j * (col_w + gap) for j in range(3)]
+    heads = [("Logistic regression, SVM,", "neural network, Naive Bayes"),
+             ("Decision tree,", "random forest"),
+             ("XGBoost,", "gradient boosting")]
+    for j, (a, b_) in enumerate(heads):
+        animate(slide, box(slide, xs[j], top, col_w, head_h, [(a, 13, WHITE, True), (b_, 13, WHITE, True)],
+                           NAVY if j == 0 else BLUE), f"Head {j + 1}", trigger="with")
+    animate(slide, text(slide, L, top + 0.05, label_w - 0.1, head_h - 0.1,
+                        [("Feature", 13, GREY, True), ("kind", 13, GREY, True)], anchor="m"), "Head 0")
+    for i, (label, *cells) in enumerate(TRANSFORM_ROWS):
+        y = top + head_h + gap + i * (row_h + gap)
+        animate(slide, box(slide, L, y, label_w, row_h, [(label[0], 15, NAVY, True), (label[1], 11, GREY, False)],
+                           CARD_MAIN, align="l"), f"Row {i + 1} label", trigger="click")
+        for j, cell in enumerate(cells):
+            if cell is None:
+                continue
+            width = col_w * 2 + gap if j == 1 and cells[2] is None else col_w
+            fill = LIGHT if j == 0 and i == 0 else CARD
+            animate(slide, box(slide, xs[j], y, width, row_h, [(cell[0], 14, NAVY, True), (cell[1], 11, DARK, False)],
+                               fill), f"Row {i + 1} cell {j + 1}", trigger="with")
+    y = top + head_h + gap + 3 * (row_h + gap)
+    animate(slide, text(slide, L, y + 0.02, W, 0.3,
+                        "Median, mean and SD are learned inside each learner's pipeline, on the training games only.",
+                        12, GREY), "Fitted note", trigger="with")
+    y += 0.45
+    for k, (head, rest, label) in enumerate([("No binning: ", "trees find their own thresholds", "No binning"),
+                                             ("No class resampling: ", "keeps the true blunder risk",
+                                              "No resampling")]):
+        item = box(slide, L + k * (W / 2 + 0.1), y, W / 2 - 0.1, 0.62, [(head, 15, RED, True)], WHITE, line=RED)
+        run = item.text_frame.paragraphs[0].add_run()
+        run.text = rest
+        run.font.size, run.font.color.rgb, run.font.name = Pt(14), DARK, "Calibri"
+        animate(slide, item, label, trigger="click" if k == 0 else "with")
+    notes(slide, "Step 3 brings the 33 features into the form each learner needs. Thirty-one are numbers: the "
+                 "clock, the rating, earlier losses, the Stockfish features. Logistic regression, the SVM and the "
+                 "network compare features through their weights, so we scale them to mean zero and standard "
+                 "deviation one. Naive Bayes assumes bell curves, so its tuning picked a quantile transform that "
+                 "turns each feature into one. Trees need no scaling: a split only asks whether a value is above "
+                 "or below a threshold. The two categories, speed and opening family, become one 0/1 column per "
+                 "value for the numeric learners, a fixed position in a list for tree and forest, and the "
+                 "boosters take them directly. Gaps, like 'no earlier move yet', are filled with the median and "
+                 "flagged, so the model still sees them; trees keep them and learn where to send them. All of "
+                 "this is learned on the training games only. We do not bin, because trees find their own "
+                 "thresholds, and we do not resample the classes, because that would shift every probability, "
+                 "and we want a true risk.")
 
 
 def slide_mining(prs):
@@ -934,9 +949,9 @@ def slide_thanks(prs):
     for ph in slide.placeholders:
         if ph.placeholder_format.idx == 1:
             ph.text = "Team 5 · IE500 Data Mining · University of Mannheim"
-    notes(slide, "Thank you. We are happy to take questions. Backup slides: how we found weak and redundant "
-                 "features, search ranges, all scores, curves and calibration, errors, state of the art and "
-                 "limitations.")
+    notes(slide, "Thank you. We are happy to take questions. Backup slides: how close each draw is to the month, "
+                 "how we found weak and redundant features, search ranges, all scores, curves and calibration, "
+                 "errors, state of the art and limitations.")
 
 
 def shade(shape, row, fill, color=None, columns=None):
@@ -960,6 +975,90 @@ def method_panel(slide, lines, top=1.8, width=4.35, height=3.7):
 
 # The numbers below come from data/02_preprocessing/stratified/inspection/columns.csv and pairs.csv:
 # 4,625,731 moves of 70,000 training games of the stratified run
+# The distance of each draw's training part to the month (data/01_selection/comparison/: comparison.json and
+# buckets.csv): chi2 = sum over the buckets with blunders of z^2, z = (blunders - p * moves) / sqrt(p (1 - p) moves).
+# The floor puts every balanced bucket at its nearest whole number of blunders, with its moves as drawn.
+CHI = {"stratified": 1034.4, "balanced": 31.6, "floor": 15.5, "buckets": 736, "at_floor": 670, "off_more": 66,
+       "off_max": 1.3, "draws": "918–1,044"}
+# A small balanced bucket: classical, mover under 750, 28:00-28:30 left; 17 moves at the month's 14.6 %
+EXAMPLE_BUCKET = {"label": "classical · under 750 · 28:00–28:30 left", "moves": 17, "rate": 14.6, "expected": 2.48,
+                  "drawn": 2}
+
+
+def slide_backup_chi(prs):
+    slide = new_slide(prs, "Backup: how close each draw is to the month")
+    # left: the distance of the two runs' training games
+    x, w = L, W / 2 - 0.25
+    text(slide, x, 1.75, w, 0.3, "Distance to the month (χ², lower is closer)", 14, NAVY, True)
+    text(slide, x, 2.07, w, 0.3, "each bucket's miss in standard errors, squared and added up", 12, SLATE)
+    longest = 2.9
+    for i, (name, value, shown, fill) in enumerate([("Stratified", CHI["stratified"], "1,034", BAR_GREY),
+                                                     ("Balanced", CHI["balanced"], "31.6", NAVY)]):
+        row = 2.55 + i * 0.62
+        text(slide, x, row + 0.08, 1.05, 0.35, name, 14, SLATE)
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x + 1.2), Inches(row),
+                                     Inches(max(longest * value / CHI["stratified"], 0.06)), Inches(0.45))
+        style(bar, fill)
+        text(slide, x + 1.3 + longest * value / CHI["stratified"], row + 0.08, 1.0, 0.35, shown, 14, DARK, True)
+    text(slide, x, 3.8, w, 0.3, f"1,034 is chance: 20 fresh stratified draws give {CHI['draws']}", 12, GREY)
+    # bottom left: the balanced 31.6, zoomed in
+    text(slide, x, 4.4, w, 0.3, "Balanced, zoomed in: where 31.6 comes from", 14, NAVY, True)
+    floor_w = w * CHI["floor"] / CHI["balanced"]
+    box(slide, x, 4.8, floor_w, 0.55, [(f"{CHI['floor']}", 16, RED, True)], PALE_RED, shape=MSO_SHAPE.RECTANGLE)
+    box(slide, x + floor_w, 4.8, w - floor_w, 0.55, [(f"{CHI['balanced'] - CHI['floor']:.1f}", 16, NAVY, True)],
+        LIGHT, shape=MSO_SHAPE.RECTANGLE)
+    text(slide, x, 5.45, floor_w - 0.1, 0.85,
+         "whole blunders: left even if every bucket hit its nearest whole number", 11, RED)
+    text(slide, x + floor_w + 0.1, 5.45, w - floor_w - 0.1, 0.85,
+         f"{CHI['off_more']} buckets off by 0.5–{CHI['off_max']} blunders: whole games and kept move shares "
+         "limit the swaps", 11, SLATE)
+    # right: one bucket on a number line
+    x = L + W / 2 + 0.25
+    w = R - x
+    b_ = EXAMPLE_BUCKET
+    text(slide, x, 1.75, w, 0.3, "Why balanced cannot reach 0", 14, NAVY, True)
+    text(slide, x, 2.07, w, 0.55, [f"One bucket: {b_['label']}",
+                                   f"{b_['moves']} moves × {b_['rate']} % (the month) = {b_['expected']} blunders expected"],
+         12, SLATE)
+    y, left, unit = 3.45, x + 0.3, (w - 0.6) / 4
+
+    def at(v):
+        return left + v * unit
+
+    line(slide, at(0), y, at(4), y, GREY, 2)
+    line(slide, at(2), y, at(b_["expected"]), y, RED, 5)
+    line(slide, at(b_["expected"]), y, at(3), y, BAR_GREY, 5)
+    for v in range(5):
+        line(slide, at(v), y - 0.07, at(v), y + 0.07, GREY, 1.5)
+        text(slide, at(v) - 0.15, y + 0.12, 0.3, 0.25, str(v), 12, SLATE, v in (2, 3), align="c")
+    for v in (2, 3):
+        dot = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(at(v) - 0.11), Inches(y - 0.11), Inches(0.22),
+                                     Inches(0.22))
+        style(dot, NAVY if v == b_["drawn"] else BLUE)
+    mark = slide.shapes.add_shape(MSO_SHAPE.ISOSCELES_TRIANGLE, Inches(at(b_["expected"]) - 0.11), Inches(y - 0.38),
+                                  Inches(0.22), Inches(0.2))
+    mark.rotation = 180.0
+    style(mark, RED)
+    text(slide, at(b_["expected"]) - 0.9, y - 0.72, 1.8, 0.3, f"expected {b_['expected']}", 12, RED, True, align="c")
+    gap_low, gap_high = b_["expected"] - 2, 3 - b_["expected"]
+    text(slide, at(2 + gap_low / 2) - 0.3, y + 0.4, 0.6, 0.25, f"{gap_low:.2f}", 12, RED, True, align="c")
+    text(slide, at(3 - gap_high / 2) - 0.3, y + 0.4, 0.6, 0.25, f"{gap_high:.2f}", 12, SLATE, True, align="c")
+    text(slide, x, y + 0.8, w, 0.3, f"A draw holds whole blunders: {b_['drawn']} is as close as it gets.", 13, DARK)
+    # bottom right: how many buckets are already that close
+    box(slide, x, 4.8, w, 1.5, [(f"{CHI['at_floor']} of {CHI['buckets']}", 30, NAVY, True),
+                                ("buckets miss the month by less than half a blunder: as close as whole blunders allow", 13,
+                                 DARK, False)], CARD_MAIN)
+    notes(slide, "Chi-squared adds up, over all buckets, how far each bucket's blunders are from what the month's "
+                 "rate expects, in standard errors, squared. The stratified training games are at 1,034, which is "
+                 "chance: twenty fresh stratified draws give 918 to 1,044. Balancing brings it to 31.6. Why not "
+                 "zero? Blunders come whole. This classical bucket has 17 moves; at the month's 14.6 percent it "
+                 "should have 2.48 blunders. A draw can only have 2 or 3, so it always misses by about half a "
+                 "blunder. 670 of the 736 buckets are already off by less than half a blunder, as close as possible. "
+                 "If every bucket hit its nearest whole number, chi-squared would still be 15.5. The other 16.1 come "
+                 "from 66 buckets that are off by 0.5 to 1.3 blunders: a swap moves whole games, whose moves fall "
+                 "into many buckets at once, and it must also keep each bucket's share of the moves.")
+
+
 def slide_backup_weak(prs):
     slide = new_slide(prs, "Backup: how we found weak features")
     gap = ("", 8, DARK, False)
@@ -1168,6 +1267,7 @@ def main():
     slide_balanced_vs_stratified(prs)
     slide_results(prs)
     slide_thanks(prs)
+    slide_backup_chi(prs)
     slide_backup_weak(prs)
     slide_backup_redundant(prs)
     slide_backup_ranges(prs)
