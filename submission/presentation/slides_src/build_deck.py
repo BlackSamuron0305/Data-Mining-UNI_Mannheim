@@ -284,76 +284,174 @@ def slide_roadmap(prs):
                  "five steps, and so does this talk. The bar at the top of the next slides shows where we are.")
 
 
+SLATE = RGBColor(0x4A, 0x55, 0x60)
+CARD = RGBColor(0xF2, 0xF5, 0xF8)
+CARD_MAIN = RGBColor(0xE3, 0xEB, 0xF3)
+BAR_GREY = RGBColor(0xB8, 0xC4, 0xD0)
+
+# Entrance animations, noted while the slides are drawn and applied in PowerPoint (python-pptx cannot animate):
+# slide title -> [(shape name, effect, trigger)]; effect "fade" or "wipe" (from the left), trigger "click", "with"
+# (with the previous) or "after" (after the previous)
+ANIMATIONS: dict[str, list[tuple[str, str, str]]] = {}
+
+
+def animate(slide, shape, label, effect="fade", trigger="with"):
+    """Name a shape and note its entrance animation."""
+    shape.name = label
+    ANIMATIONS.setdefault(slide.shapes.title.text, []).append((label, effect, trigger))
+    return shape
+
+
+def arrow_down(slide, x_center, y):
+    item = slide.shapes.add_shape(MSO_SHAPE.DOWN_ARROW, Inches(x_center - 0.11), Inches(y), Inches(0.22),
+                                  Inches(0.25))
+    style(item, RED)
+    return item
+
+
 def slide_selection(prs):
-    slide = new_slide(prs, "Selection: from 89.6 M games to 350,000", step=0)
-    bars = [("89.6 M games in the file", None, 5.1, BLUE),
-            ("8.8 M complete games", "bullet to classical · analysed · humans · finished", 4.6, NAVY),
-            ("350,000 drawn as whole games", "Stockfish on all moves: 6,500 core-hours; on these: 250", 4.1, NAVY)]
+    """The way from the month to our games, step by step, then the three designs we tried (bottom to top)."""
+    slide = new_slide(prs, "Selection: from 89.6 M games to 350,000")
     center = L + 2.55
-    for i, (label, sub, width, color) in enumerate(bars):
-        lines = [(label, 16, WHITE, True)] + ([(sub, 12, WHITE, False)] if sub else [])
-        box(slide, center - width / 2, 2.05 + i * 0.82, width, 0.7, lines, color,
-            shape=MSO_SHAPE.RECTANGLE)
-    box(slide, center - 1.8, 4.51, 2.7, 0.7, [("280,000 training", 15, WHITE, True)], NAVY,
-        shape=MSO_SHAPE.RECTANGLE)
-    box(slide, center + 0.95, 4.51, 0.85, 0.7, [("70,000", 13, WHITE, True), ("test", 12, WHITE, False)], RED,
-        shape=MSO_SHAPE.RECTANGLE)
-    text(slide, L, 5.4, 5.1, 0.9, "Split by game: no game gives moves to both parts.", 13, GREY, align="c")
-    text(slide, 6.95, 2.0, 4.9, 0.4, "28 groups: speed × rating (% of games)", 16, NAVY, True)
-    picture(slide, "strata.png", 6.95, 2.45, w=4.85)
-    text(slide, 6.95, 5.4, 4.87, 0.9, "Rare groups are tiny: classical below 750 has 138 games in the whole month.",
-         13, GREY)
-    notes(slide, "Running Stockfish on every move of the month would take 6,500 core-hours, so we sample. "
-                 "We keep the 8.8 million complete games: the four speeds from bullet to classical, analysed, "
-                 "no computer players, finished normally. From these we draw 350,000 whole games and split them "
-                 "by game: 280,000 for training and 70,000 for testing, so that no game is in both. The month "
-                 "falls into 28 groups of speed and the players' mean rating. Some are huge, some tiny: classical "
-                 "below 750 has only 138 games in the whole month. How we draw from these groups is the next "
-                 "slide.")
+    levels = [("89.6 M games in the file", 5.1, BLUE), ("8.8 M analyzed games", 4.6, NAVY),
+              ("350,000 drawn as whole games", 4.1, NAVY)]
+    for i, (label, width, color) in enumerate(levels):
+        y = 1.85 + i * 0.92
+        if i:
+            animate(slide, arrow_down(slide, center, y - 0.265), f"Flow arrow {i}", trigger="click")
+        animate(slide, box(slide, center - width / 2, y, width, 0.64, [(label, 16, WHITE, True)], color,
+                           shape=MSO_SHAPE.RECTANGLE), f"Flow {i + 1}", trigger="with" if i else "click")
+    y = 1.85 + 3 * 0.92
+    animate(slide, arrow_down(slide, center - 0.45, y - 0.265), "Flow arrow 3", trigger="click")
+    animate(slide, arrow_down(slide, center + 1.375, y - 0.265), "Flow arrow 4")
+    animate(slide, box(slide, center - 1.8, y, 2.7, 0.64, [("280,000 training", 15, WHITE, True)], NAVY,
+                       shape=MSO_SHAPE.RECTANGLE), "Flow training")
+    animate(slide, box(slide, center + 0.95, y, 0.85, 0.64, [("70,000", 13, WHITE, True), ("test", 12, WHITE, False)],
+                       RED, shape=MSO_SHAPE.RECTANGLE), "Flow test")
+    animate(slide, text(slide, L, 5.45, 5.1, 0.35, "Split by game: no game gives moves to both parts.", 14, SLATE,
+                        align="c"), "Flow split")
+    # the three designs, from the one we only checked up to our main run
+    cards = [("Random", "Chance decides: group shares are off by ±3.8 %", "checked, not used", SLATE, GREY, CARD,
+              4.95),
+             ("Stratified", "Every group gets exactly its share", "comparison run", NAVY, BLUE, CARD, 3.35),
+             ("Stratified Balanced", "Swap games until every bucket matches the month's blunder rate", "main run",
+              NAVY, NAVY, CARD_MAIN, 1.75)]
+    x, h = 7.3, 1.5
+    for i, (name, what, tag, color, tag_color, fill, y) in enumerate(cards):
+        animate(slide, box(slide, x, y, R - x, h, [(name, 20, color, True), (what, 16, SLATE, False)], fill,
+                           align="l", anchor="t"), f"Method card {i + 1}", trigger="click")
+        animate(slide, box(slide, x + 0.2, y + h - 0.45, 2.08, 0.33, [(tag, 14, WHITE, True)], tag_color),
+                f"Method tag {i + 1}")
+    notes(slide, "Click 1: the file has 89.6 million games. "
+                 "Click 2: we keep the 8.8 million complete games: the four speeds from bullet to classical, "
+                 "analysed, no computer players, finished normally. "
+                 "Click 3: running Stockfish on every move of the month would take 6,500 core-hours, so we draw "
+                 "350,000 whole games. "
+                 "Click 4: and split them by game, 280,000 for training and 70,000 for testing, so that no game is "
+                 "in both. "
+                 "Clicks 5 to 7: three ways to draw them. Random: every group gets its share only on average; the "
+                 "group shares were off by 3.8 percent, and the rarest group got 8 games instead of 4. Stratified: "
+                 "every group of speed and the players' mean rating gets exactly its share, at random inside; that "
+                 "is our comparison run. Stratified balanced: on top of that we swap games until every bucket has "
+                 "the month's blunder rate; that is our main run. How the last two work is the next slide.")
+
+
+def formula(slide, x, y, factors, result, prefix):
+    """Chips 'a × b = result' in one row, appearing with the previous shape."""
+    k = 0
+    for i, factor in enumerate(factors):
+        if i:
+            animate(slide, text(slide, x, y + 0.02, 0.24, 0.34, "×", 15, SLATE, True, align="c"), f"{prefix} {k}")
+            k, x = k + 1, x + 0.24
+        width = 0.3 + 0.075 * len(factor)
+        animate(slide, box(slide, x, y, width, 0.36, [(factor, 12, NAVY, True)], LIGHT), f"{prefix} {k}")
+        k, x = k + 1, x + width
+    animate(slide, text(slide, x + 0.06, y + 0.01, 1.7, 0.36, f"= {result}", 15, NAVY, True), f"{prefix} {k}")
 
 
 def slide_designs(prs):
-    slide = new_slide(prs, "Selection: random, stratified or balanced?", step=0)
-    cards = [
-        ("Random", "every complete game has the same chance",
-         "± 3.8 %", "group shares off by chance; classical below 750: 8 games instead of 4",
-         "checked, not used", GREY),
-        ("Stratified", "each of the 28 groups gets exactly its share, random inside",
-         "χ² 1,034", "blunder rates as close to the month as chance allows (918–1,044)",
-         "comparison run", BLUE),
-        ("Balanced", "stratified, then swap games inside a group until every bucket has the month's rate",
-         "χ² 31.6", "training games (test: 49.2); 6.8 % of training games swapped",
-         "main run", NAVY),
-    ]
-    for i, (name, what, number, caption, verdict, color) in enumerate(cards):
-        x = L + i * 3.5
-        box(slide, x, 1.95, 3.3, 2.65,
-            [(name, 18, color, True), (what, 13, DARK, False), ("", 6, DARK, False),
-             (number, 26, color, True), (caption, 12, GREY, False)],
-            PALE, anchor="t")
-        box(slide, x + 0.6, 4.4, 2.1, 0.4, [(verdict, 13, WHITE, True)], color)
-    text(slide, L, 5.0, 5.6, 0.35, "Balancing in one bucket: bullet · 1750–2000 · 1:30–2:00 left", 13, NAVY, True)
-    box(slide, L, 5.4, 1.3, 0.95, [("4.16 %", 18, RED, True), ("drawn", 12, DARK, False)], PALE_RED)
-    box(slide, L + 1.42, 5.4, 2.75, 0.95,
-        [("out: a game with many blunders", 12, RED, False), ("in: a spare game with fewer", 12, NAVY, False)],
-        WHITE, line=LIGHT)
-    box(slide, L + 4.29, 5.4, 1.3, 0.95, [("3.79 %", 18, NAVY, True), ("= the month", 12, DARK, False)], LIGHT)
-    box(slide, 7.3, 5.0, 4.52, 1.35,
-        [("Decision", 15, WHITE, True),
-         ("Test games: always balanced, so scores do not hang on the luck of the draw.", 12, WHITE, False),
-         ("Training: we trained on both and report balanced: as good or slightly better, "
-          "and closest to the month.", 12, WHITE, False)],
-        NAVY, align="l")
-    notes(slide, "We compared three ways to draw the games. A random draw gives every group its share only on "
-                 "average: the group shares were off by 3.8 percent on average, and the rarest group got 8 games "
-                 "instead of 4. A stratified draw gives every group exactly its share and draws at random inside "
-                 "it; its blunder rates are as close to the month as chance allows. Balancing goes one step "
-                 "further: inside each group we swap single games for spare games until every bucket of speed, "
-                 "rating and time left has the month's blunder rate, as in this bucket, from 4.16 to 3.79 "
-                 "percent. The distance to the month drops from 1,034 to 31.6. The risk: balancing chooses games "
-                 "by their label. Following the lecturer's advice, the test games are always balanced, so that "
-                 "test scores do not depend on chance. For training we trained everything twice, on stratified "
-                 "and on balanced games, and report the balanced run, which scored as well or slightly better.")
+    """How the stratified and the balanced draw work: groups get their share, then games are swapped until the
+    buckets have the month's blunder rates; one bucket as an example, and the distance to the month over all."""
+    slide = new_slide(prs, "Selection: how stratified and balanced draw")
+    top, height, w = 1.75, 2.15, 5.03
+    # 1 stratified: 28 groups, each gets its share
+    x = L
+    animate(slide, box(slide, x, top, w, height, [], CARD), "Stratified panel", trigger="click")
+    animate(slide, text(slide, x + 0.2, top + 0.1, w - 0.4, 0.4, "Stratified: every group gets its share", 16, NAVY,
+                        True), "Stratified head")
+    formula(slide, x + 0.2, top + 0.58, ["speed", "players' mean rating"], "28 groups", "Stratified formula")
+    grid = slide.shapes.add_group_shape()
+    for r, speed in enumerate(["bullet", "blitz", "rapid", "classical"]):
+        label = grid.shapes.add_textbox(Inches(x + 0.2), Inches(top + 1.1 + r * 0.25), Inches(0.8), Inches(0.22))
+        write(label.text_frame, speed, 10, SLATE, align="r", margin=0)
+        for c in range(7):
+            cell = grid.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x + 1.1 + c * 0.25),
+                                         Inches(top + 1.11 + r * 0.25), Inches(0.21), Inches(0.21))
+            style(cell, LIGHT)
+    animate(slide, grid, "Stratified grid")
+    animate(slide, text(slide, x + 3.0, top + 1.08, w - 3.15, 0.95,
+                        "exactly its share of the month, games drawn at random inside", 13, SLATE),
+            "Stratified rule")
+    # 2 balanced: swap games inside a group, judged on 756 buckets
+    x = R - w
+    animate(slide, box(slide, x, top, w, height, [], CARD_MAIN), "Balanced panel", trigger="click")
+    animate(slide, text(slide, x + 0.2, top + 0.1, w - 0.4, 0.4, "Balanced: then swap games", 16, NAVY, True),
+            "Balanced head")
+    formula(slide, x + 0.2, top + 0.58, ["speed", "mover's rating", "time left"], "756 buckets", "Balanced formula")
+    swap = slide.shapes.add_shape(MSO_SHAPE.UP_DOWN_ARROW, Inches(x + 0.25), Inches(top + 1.1), Inches(0.26),
+                                  Inches(0.85))
+    style(swap, GREY)
+    animate(slide, swap, "Balanced swap")
+    animate(slide, box(slide, x + 0.65, top + 1.08, 2.45, 0.38, [("out: many blunders in the bucket", 11, RED, True)],
+                       PALE_RED), "Balanced out")
+    animate(slide, box(slide, x + 0.65, top + 1.56, 2.45, 0.38, [("in: same group, fewer blunders", 11, NAVY, True)],
+                       LIGHT), "Balanced in")
+    animate(slide, text(slide, x + 3.25, top + 1.08, w - 3.4, 0.95,
+                        "kept only if all buckets together get closer to the month", 12, SLATE), "Balanced rule")
+    # 3 one bucket, before and after
+    x, y = R - w, 4.15
+    animate(slide, text(slide, x, y, w, 0.3, "One bucket: bullet · 1750–2000 · 1:30–2:00 left", 14, NAVY, True),
+            "Bucket label", trigger="click")
+    animate(slide, box(slide, x, y + 0.4, 1.67, 1.06, [("4.16 %", 28, RED, True), ("drawn", 14, SLATE, False)],
+                       PALE_RED), "Bucket drawn")
+    right = slide.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, Inches(x + 1.91), Inches(y + 0.73), Inches(1.06),
+                                   Inches(0.39))
+    style(right, RED)
+    animate(slide, right, "Bucket swap arrow", effect="wipe", trigger="after")
+    animate(slide, box(slide, x + w - 1.67, y + 0.4, 1.67, 1.06,
+                       [("3.79 %", 28, NAVY, True), ("= the month", 14, SLATE, False)], LIGHT),
+            "Bucket month", trigger="after")
+    animate(slide, text(slide, x, y + 1.6, w, 0.33, "Swap a blunder-heavy game for a spare one", 16, SLATE),
+            "Bucket note")
+    # 4 all buckets: the distance to the month
+    x = L
+    animate(slide, text(slide, x, y, w, 0.3, "Distance to the month (χ², lower is closer)", 14, NAVY, True),
+            "Chi label", trigger="click")
+    longest = 3.3
+    for i, (name, value, shown, fill) in enumerate([("Stratified", 1034, "1,034", BAR_GREY),
+                                                     ("Balanced", 31.6, "31.6", NAVY)]):
+        row = y + 0.45 + i * 0.62
+        animate(slide, text(slide, x, row + 0.08, 1.05, 0.35, name, 14, SLATE), f"Chi name {i + 1}")
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x + 1.2), Inches(row), Inches(longest * value / 1034),
+                                     Inches(0.45))
+        style(bar, fill)
+        animate(slide, bar, f"Chi bar {i + 1}", effect="wipe")
+        animate(slide, text(slide, x + 1.3 + longest * value / 1034, row + 0.08, 1.0, 0.35, shown, 14, DARK, True),
+                f"Chi value {i + 1}")
+    animate(slide, text(slide, x, y + 1.72, w, 0.3, "1,034 is chance: 20 fresh stratified draws give 918–1,044",
+                        12, GREY), "Chi note")
+    notes(slide, "Click 1: stratified. A group is a speed times the players' mean rating, 28 groups. Every group gets "
+                 "exactly its share of the month, and inside a group the games are drawn at random. "
+                 "Click 2: balanced goes finer. A bucket is a speed times the mover's rating times the time left in "
+                 "30-second steps, 756 buckets. We take a drawn game and a spare game of the same group, so every "
+                 "group keeps its size, and swap them only if all buckets together get closer to the month's "
+                 "blunder rates. "
+                 "Click 3: one bucket: bullet, mover rated 1750 to 2000, 1:30 to 2:00 on the clock. The stratified "
+                 "draw had 4.16 percent blunders, 1,935 of 46,485 moves; after the swaps 3.79 percent, 1,788 of "
+                 "47,201 moves, exactly the month. "
+                 "Click 4: over all buckets the distance to the month drops from 1,034 to 31.6. 1,034 is what "
+                 "chance gives: twenty fresh stratified draws lie between 918 and 1,044. We trained every model on "
+                 "both; which one is better comes in the evaluation.")
 
 
 LEAKS = [
