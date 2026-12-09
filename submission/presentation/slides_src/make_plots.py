@@ -25,6 +25,7 @@ LIGHT = "#C9D6E3"
 RED = "#C0392B"
 GREY = "#9AA5B1"
 DARK = "#333F48"
+PANEL = "#EEF2F6"   # the pale panels of the slides (PALE in build_deck.py)
 
 plt.rcParams.update({
     "font.family": "Calibri",
@@ -234,6 +235,92 @@ def stockfish():
     save(fig, "stockfish")
 
 
+# Back-rank example for the slide 'Would you play this move?'. White takes the free pawn on e5: with the bishop it is
+# safe, with the rook Black mates in two (1...Rd1+ 2.Re1 Rxe1#). Checked below with python-chess.
+EXAMPLE_FEN = "3r2k1/pb3ppp/1p6/4p3/5B2/1P6/P4PPP/4R1K1 w - - 0 25"
+
+
+def board_png(board, name, lastmove=None, arrows=()):
+    """Draw a board as python-chess draws it (the style of the boards on slide 2) and rasterise it."""
+    import chess.svg
+    svg = chess.svg.board(board, size=390, coordinates=True, lastmove=lastmove, arrows=list(arrows))
+    page = pymupdf.open(stream=svg.encode(), filetype="svg")[0]
+    page.get_pixmap(matrix=pymupdf.Matrix(2.6, 2.6)).save(OUT / f"{name}.png")
+    print("wrote", name)
+
+
+def stockfish_example():
+    """The board before the move, after 1.Rxe5 and with Black's mating reply, as three pictures that fade in."""
+    import chess
+    import chess.svg
+    board = chess.Board(EXAMPLE_FEN)
+    rook = board.parse_san("Rxe5")
+    line = board.copy()
+    for san in ["Rxe5", "Rd1+", "Re1", "Rxe1#"]:
+        line.push_san(san)
+    assert line.is_checkmate(), "the example has to end in mate"
+    board_png(board, "stockfish_move_before")
+    after = board.copy()
+    after.push(rook)
+    board_png(after, "stockfish_move_after", lastmove=rook,
+              arrows=[chess.svg.Arrow(chess.E1, chess.E5, color="#003056cc")])
+    board_png(after, "stockfish_move_reply", lastmove=rook,
+              arrows=[chess.svg.Arrow(chess.D8, chess.D1, color="#C0392Bdd")])
+
+
+def stockfish_depth():
+    """Slide 'Stockfish: why we used it': the two passes as blocks of half-moves, one column per move and one row per
+    half-move ahead: the best 5 moves 10 half-moves deep, every legal move (about 30) 4 half-moves deep."""
+    fig, ax = plt.subplots(figsize=(3.0, 1.25), facecolor=PANEL)
+    ax.set_facecolor(PANEL)
+    fig.subplots_adjust(left=0, right=1, bottom=0, top=1)
+    for x0, moves, depth in [(0, 5, 10), (11, 30, 4)]:
+        for m in range(moves):
+            for d in range(depth):
+                ax.add_patch(plt.Rectangle((x0 + m, -d - 1), 0.78, 0.78, color=NAVY if d % 2 == 0 else BLUE, lw=0))
+    ax.text(0, 0.5, "best 5\ndepth 10", ha="left", va="bottom", fontsize=11, color=DARK, fontweight="bold",
+            linespacing=1.1)
+    ax.text(11, 0.5, "every legal move\ndepth 4", ha="left", va="bottom", fontsize=11, color=DARK, fontweight="bold",
+            linespacing=1.1)
+    ax.annotate("", xy=(8.0, -10), xytext=(8.0, -0.2), arrowprops=dict(arrowstyle="->", color=GREY, lw=1.2))
+    ax.text(11, -6.5, "half-moves ahead", ha="left", va="center", fontsize=10, color=GREY)
+    ax.set_xlim(-0.3, 41.2)
+    ax.set_ylim(-10.4, 5.4)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.savefig(OUT / "stockfish_depth.png", transparent=False, facecolor=PANEL)
+    plt.close(fig)
+    print("wrote stockfish_depth")
+
+
+def stockfish_panels():
+    """Slide 'Stockfish: how hard is the choice?': the same quiet position and trap as stockfish(), one picture each,
+    so that they can be revealed one by one. Fixed margins, so that the two pictures line up; the background is the
+    panel's colour, so that each picture covers the question mark under it."""
+    rng = np.random.default_rng(3)
+    quiet = np.sort(np.clip(0.52 - np.abs(rng.normal(0, 0.05, 30)), 0, 1))[::-1]
+    trap = np.sort(np.concatenate([[0.55], 0.55 - 0.2 - np.abs(rng.normal(0.15, 0.12, 29))]))[::-1]
+    trap = np.clip(trap, 0.01, 1)
+    for name, values in [("stockfish_quiet", quiet), ("stockfish_trap", trap)]:
+        fig, ax = plt.subplots(figsize=(3.35, 2.75), facecolor=PANEL)
+        ax.set_facecolor(PANEL)
+        fig.subplots_adjust(left=0.22, right=0.97, bottom=0.2, top=0.95)
+        cut = values[0] - 0.15
+        ax.bar(np.arange(1, 31), values, color=[NAVY if v >= cut else RED for v in values], width=0.8)
+        ax.axhline(cut, color=DARK, ls="--", lw=1.2)
+        if name == "stockfish_trap":
+            ax.text(30.5, cut + 0.025, "best − 15 points", fontsize=11, color=DARK, ha="right")
+        ax.set_ylim(0, 0.6)
+        ax.set_xticks([1, 10, 20, 30])
+        ax.set_xlabel("legal moves, best first", fontsize=12)
+        ax.set_yticks([0, 0.25, 0.5], ["0 %", "25 %", "50 %"], fontsize=12)
+        ax.tick_params(axis="x", labelsize=12)
+        ax.set_ylabel("win chance after the move", fontsize=12)
+        fig.savefig(OUT / f"{name}.png", transparent=False, facecolor=PANEL)
+        plt.close(fig)
+        print("wrote", name)
+
+
 def pca():
     """Slide 8: test PR-AUC with PCA against the kept features."""
     df = pd.read_csv(ROOT / "data" / "experiments" / "pca" / "results.csv")
@@ -426,6 +513,9 @@ def main():
     stack()
     balanced_vs_stratified()
     stockfish()
+    stockfish_example()
+    stockfish_panels()
+    stockfish_depth()
     pca()
     learners()
     ablation()
