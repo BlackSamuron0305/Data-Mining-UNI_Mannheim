@@ -485,6 +485,129 @@ def slide_features(prs):
                  "baseline is built on them. 26 context features and 7 Stockfish features remain, 33 in all.")
 
 
+STOCKFISH_LOGO = "stockfish_logo.png"   # stockfishchess.org/images/logo/icon_512x512.png
+
+
+def named(shape, label):
+    """Name a shape, so that the animations (added in PowerPoint) can find it."""
+    shape.name = label
+    return shape
+
+
+def stockfish_logo(slide):
+    named(picture(slide, STOCKFISH_LOGO, 8.6, 0.55, h=0.9), "Stockfish logo")
+
+
+# The two Stockfish slides click through (animations added in PowerPoint, see the speaker notes):
+# question first, then position A, position B and the answer; then the reasons one card at a time. No scores here:
+# what Stockfish adds to the models comes in the evaluation.
+def slide_stockfish_move(prs):
+    """A free pawn taken with the rook: it looks harmless, but Black mates in two (make_plots.EXAMPLE_FEN)."""
+    slide = new_slide(prs, "Would you play this move?")
+    size = 4.2
+    for state in ("before", "after", "reply"):
+        named(picture(slide, f"stockfish_move_{state}.png", L, 1.75, w=size), f"Board {state}")
+    text(slide, L, 1.75 + size + 0.07, size, 0.3, "Example position, White to move", 12, GREY)
+    x, w = 6.2, R - 6.2
+    named(box(slide, x, 1.75, w, 0.75, [("White takes the pawn on e5 with the rook", 19, NAVY, True)], PALE,
+              align="l"), "Move")
+    named(box(slide, x, 2.7, w, 1.0, [("A free pawn. Good move or blunder?", 22, WHITE, True)], NAVY, align="l"),
+          "Question")
+    named(box(slide, x, 3.9, w, 1.65, [], PALE), "Help box")
+    named(picture(slide, STOCKFISH_LOGO, x + 0.2, 4.12, h=1.2), "Help logo")
+    named(text(slide, x + 1.6, 4.02, w - 1.8, 1.45,
+               [("Here Stockfish can help", 22, NAVY, True),
+                ("It looks ahead: rook to d1 is check, White can only block, and the rook takes: checkmate.",
+                 14, DARK, False),
+                ("Taking with the bishop was safe.", 14, RED, True)], anchor="t"), "Help text")
+    notes(slide, "White to move, and Black's pawn on e5 is free. "
+                 "Click 1: White takes it with the rook. "
+                 "Click 2: ask the audience: a free pawn, good move or blunder? Let them answer. "
+                 "Click 3: here Stockfish can help. It looks a few half-moves ahead and sees what the rook left "
+                 "behind: Black's rook goes to d1 with check, White can only block with the rook, and Black takes it: "
+                 "checkmate. Taking with the bishop would have been safe. The same pawn, two ways to take it, and one "
+                 "of them loses the game. That is what we wanted the model to know: how dangerous the choice is.")
+
+
+def slide_stockfish_question(prs):
+    slide = new_slide(prs, "Stockfish: how hard is the choice?")
+    stockfish_logo(slide)
+    panels = [("A", L, "stockfish_quiet.png", "1 of 30 moves loses", NAVY),
+              ("B", 5.21, "stockfish_trap.png", "29 of 30 moves lose", RED)]
+    for key, x, image, verdict, color in panels:
+        named(box(slide, x, 1.75, 3.55, 4.1, [], PALE), f"Panel {key}")
+        text(slide, x + 0.2, 1.85, 3.2, 0.4, f"Position {key}", 18, NAVY, True)
+        text(slide, x + 0.2, 2.24, 3.2, 0.35, "the file says: equal", 14, GREY)
+        named(text(slide, x, 3.05, 3.55, 1.3, "?", 80, LIGHT, True, align="c"), f"Unknown {key}")
+        named(picture(slide, image, x + 0.1, 2.62, w=3.35), f"Chart {key}")
+        named(text(slide, x, 5.38, 3.55, 0.4, verdict, 17, color, True, align="c"), f"Verdict {key}")
+    named(text(slide, L, 5.98, 7.25, 0.35, "Illustration: Stockfish scores every legal move; red ones lose 15 points "
+                                         "or more against the best", 12, GREY), "Chart note")
+    named(box(slide, 9.0, 1.75, R - 9.0, 1.9,
+              [("Both positions are equal. In which one is a blunder more likely?", 20, WHITE, True)],
+              NAVY, align="l"), "Question")
+    named(box(slide, 9.0, 3.85, R - 9.0, 2.0,
+              [("The file: who is better", 17, DARK, False),
+               ("Stockfish: how hard the choice is", 17, NAVY, True),
+               ("", 8, DARK, False),
+               ("In B only one move holds", 14, RED, False)],
+              PALE, align="l"), "Answer")
+    notes(slide, "Start with a question to the audience: both positions are equal by the evaluation in the file. In "
+                 "which one would you expect a blunder? From the evaluation alone nobody can tell. "
+                 "Click 1: Stockfish scores every legal move of position A: almost every move keeps the win chance, "
+                 "only one loses 15 points or more. "
+                 "Click 2: position B is a trap: only the best move holds, 29 of 30 lose, so a blunder is far more "
+                 "likely. "
+                 "Click 3: the file tells us who is better; Stockfish tells us how hard the choice is, and that is "
+                 "what we wanted our model to know.")
+
+
+def slide_stockfish_why(prs):
+    slide = new_slide(prs, "Stockfish: why we used it")
+    stockfish_logo(slide)
+    text(slide, L, 1.72, W, 0.4, "Stockfish 19: free and open source, the strongest chess engine, and the engine "
+                                 "behind Lichess's own analysis", 14, GREY)
+    width, gap, top, height = (W - 0.4) / 3, 0.2, 2.25, 3.2
+    cards = [
+        ("It looks ahead",
+         ["A move can look harmless while the opponent has a crushing reply.",
+          "Stockfish plays the best replies of both sides ahead, so it sees that reply."]),
+        ("Two passes per position",
+         ["Best 5 moves, 10 half-moves ahead: how close are the good moves?",
+          "Every legal move, 4 half-moves ahead: how many lose?"]),
+        ("What the model gets",
+         ["• share of moves that blunder", "• gap to the next best moves", "• moves close to the best",
+          "• how much the worst moves lose"]),
+    ]
+    for i, (head, lines) in enumerate(cards):
+        x = L + i * (width + gap)
+        body = [(f"{i + 1}  {head}", 18, NAVY, True), ("", 6, DARK, False)]
+        for line in lines:
+            body += [(line, 14, DARK, False), ("", 5, DARK, False)]
+        named(box(slide, x, top, width, height, body, PALE, anchor="t", align="l"), f"Card {i + 1}")
+    # depth 4 in the first card: four half-moves, the opponent's reply in red
+    for k, (who, fill) in enumerate([("me", NAVY), ("you", RED), ("me", NAVY), ("you", NAVY)]):
+        named(box(slide, L + 0.2 + k * 0.72, 4.55, 0.62, 0.36, [(who, 12, WHITE, True)], fill), f"Card 1 move {k + 1}")
+    named(text(slide, L + 0.2, 4.98, width - 0.4, 0.3, "depth 4 = four half-moves ahead", 12, GREY), "Card 1 depth")
+    # the two passes in the second card: one column per move, one row per half-move ahead
+    named(picture(slide, "stockfish_depth.png", L + width + gap + 0.25, 4.22, w=width - 0.5), "Card 2 depth")
+    named(box(slide, L, 5.65, W, 0.62,
+              [("Only the position before the move, as the player sees it: Stockfish never sees the move played",
+                17, WHITE, True)], NAVY), "No leak")
+    notes(slide, "Why Stockfish: it is free and open source, the strongest chess engine, and Lichess's own analysis "
+                 "runs on it. "
+                 "Click 1: it looks ahead. It plays the best replies of both sides a few half-moves deep, so a move "
+                 "that looks harmless but walks into a crushing reply is scored as bad. "
+                 "Click 2: we ran it twice on every position: the best five moves ten half-moves deep, to see how "
+                 "close the good moves are, and every legal move four half-moves deep, which is cheap but enough to "
+                 "see a hanging queen. In the picture each column is a move and each row a half-move ahead: deep "
+                 "and narrow for the best five, wide and shallow for all of them. "
+                 "Click 3: from that the model gets how many moves would be a blunder, how far the next best moves "
+                 "are behind the best, how many moves stay close to the best, and how much the worst moves lose. "
+                 "Click 4: Stockfish only sees the position before the move, as the player does, never the move "
+                 "played, so it gives nothing away. The feature overview shows which of these features we kept.")
+
+
 def slide_engine_pca(prs):
     slide = new_slide(prs, "Preprocessing: Stockfish helped, PCA did not", step=1)
     text(slide, L, 2.0, 5.4, 0.4, "Added: Stockfish 19, how hard is the choice?", 16, NAVY, True)
@@ -713,8 +836,117 @@ def slide_thanks(prs):
     for ph in slide.placeholders:
         if ph.placeholder_format.idx == 1:
             ph.text = "Team 5 · IE500 Data Mining · University of Mannheim"
-    notes(slide, "Thank you. We are happy to take questions. Backup slides: search ranges, all scores, "
-                 "curves and calibration, errors, state of the art and limitations.")
+    notes(slide, "Thank you. We are happy to take questions. Backup slides: how we found weak and redundant "
+                 "features, search ranges, all scores, curves and calibration, errors, state of the art and "
+                 "limitations.")
+
+
+def shade(shape, row, fill, color=None, columns=None):
+    """Recolour the cells of one table row (all columns, or only the given ones)."""
+    grid = shape.table
+    for j in columns if columns is not None else range(len(grid.columns)):
+        cell = grid.cell(row, j)
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = fill
+        if color is not None:
+            for para in cell.text_frame.paragraphs:
+                for run in para.runs:
+                    run.font.color.rgb = color
+
+
+def method_panel(slide, lines, top=1.8, width=4.35, height=3.7):
+    """The left panel of a backup slide: how a rule measures, step by step."""
+    box(slide, L, top, width, height, lines, PALE, anchor="t", align="l")
+
+
+# The numbers below come from data/02_preprocessing/stratified/inspection/columns.csv and pairs.csv:
+# 4,625,731 moves of 70,000 training games of the stratified run
+def slide_backup_weak(prs):
+    slide = new_slide(prs, "Backup: how we found weak features")
+    gap = ("", 8, DARK, False)
+    method_panel(slide, [
+        ("How much does a feature tell about blunders?", 15, NAVY, True), gap,
+        ("1  All 4.6 M moves of 70,000 training games", 13, DARK, False), gap,
+        ("2  Count the moves by feature value and blunder yes/no (numbers in 20 bins of equal size)",
+         13, DARK, False), gap,
+        ("3  Mutual information: how far these counts are from the counts if feature and blunder "
+         "were unrelated", 13, DARK, False),
+        ("Σ p(x,y) · log₂ [ p(x,y) / p(x) p(y) ]", 13, NAVY, False), gap,
+        ("4  Below 1 % of the best feature: cut", 13, DARK, False), gap,
+        ("In millibits: a perfect predictor would reach 309", 12, GREY, False)])
+    rows = [["Feature", "Millibits", "Why so little"],
+            ["opp. recent loss", "31.35", "the best without Stockfish"],
+            ["*cut-off: 1 % of best", "*0.31", "*below it, a feature is cut"],
+            ["in check", "0.10", "93 % of moves are not in check"],
+            ["rating gap", "0.05", "same gap at 1500 and at 2300"],
+            ["hour", "0.007", "UTC, not the player's own time"],
+            ["colour", "0.006", "White and Black blunder alike"],
+            ["kind of event", "0.003", "lobby, arena, swiss: 5.4–5.5 %"],
+            ["speed (always kept)", "0.14", "kept: the buckets rest on it"]]
+    grid = table(slide, 6.05, 1.8, R - 6.05, rows, [2.1, 0.85, R - 6.05 - 2.95], size=12,
+                 row_height=3.7 / len(rows))
+    shade(grid, 0, NAVY)
+    for i in range(1, len(rows)):
+        shade(grid, i, WHITE)
+    shade(grid, 2, LIGHT)
+    for i in range(3, 8):
+        shade(grid, i, PALE_RED)
+    text(slide, L, 5.72, W, 0.35, "Not a close call: any cut-off between 0.33 % and 11.9 % of the best "
+                                 "cuts exactly these five", 14, NAVY, True)
+    text(slide, L, 6.12, W, 0.35, "Grey ones are not measured: they follow from kept features, e.g. "
+                                 "opponent's rating = mover's rating − rating gap", 12, GREY)
+    notes(slide, "How we found the red ones. For every feature we measured its mutual information with the "
+                 "blunder label, on all 4.6 million moves of 70,000 training games: we count the moves by feature "
+                 "value and blunder yes or no, and compare these counts with the counts we would expect if the "
+                 "feature had nothing to do with blunders. The best feature without Stockfish, the opponent's "
+                 "recent loss, gives 31 millibits, so the cut-off is 0.31. These five lie far below it: only 7 "
+                 "percent of moves are in check, and lobby, arena and swiss games blunder at almost the same rate. "
+                 "Speed is below as well, but it always stays because the buckets rest on it. It is not a close "
+                 "call: any cut-off between 0.33 and 11.9 percent of the best cuts exactly these five, because the "
+                 "weakest feature that may go and stays, legal moves, has 3.75. The grey ones were never measured: "
+                 "they follow from kept features by arithmetic.")
+
+
+def slide_backup_redundant(prs):
+    slide = new_slide(prs, "Backup: how we found redundant features")
+    gap = ("", 8, DARK, False)
+    method_panel(slide, [
+        ("Do two features repeat each other?", 15, NAVY, True), gap,
+        ("1  Spearman ρ for every pair of number features, on the same 4.6 M moves: "
+         "do both sort the moves in the same order?", 13, DARK, False), gap,
+        ("2  |ρ| ≥ 0.9: one of the two is enough", 13, DARK, False), gap,
+        ("3  From the strongest pair down, cut the one with less mutual information", 13, DARK, False), gap,
+        ("4  The Stockfish round may cut only Stockfish features", 13, DARK, False), gap,
+        ("E.g. when a position's 4th-worst move loses a lot, so does its 5th-worst: ρ = 0.97",
+         12, GREY, False)])
+    rows = [["Cut", "ρ", "Repeats", "Millibits"],
+            ["win chance, best", "0.99", "win chance", "15.5 vs 18.2"],
+            ["4th worst", "0.97", "5th worst", "13.8 vs 14.3"],
+            ["3rd worst", "0.97", "2nd worst", "14.2 vs 14.9"],
+            ["gap to 4th best", "0.96", "gap to 5th best", "33.4 vs 33.9"],
+            ["share: mistake", "0.95", "share: blunder", "34.8 vs 35.6"],
+            ["2nd worst", "0.95", "worst move", "14.9 vs 16.3"],
+            ["gap to 3rd best", "0.90", "gap to 5th best", "31.7 vs 33.9"]]
+    grid = table(slide, 6.05, 1.8, R - 6.05, rows, [1.75, 0.65, 1.75, R - 6.05 - 4.15], size=12,
+                 row_height=3.7 / len(rows))
+    shade(grid, 0, NAVY)
+    for i in range(1, len(rows)):
+        shade(grid, i, WHITE)
+        shade(grid, i, AMBER, BROWN, columns=[0])
+    text(slide, L, 5.72, W, 0.35, "Without Stockfish none was cut: every pair with |ρ| ≥ 0.9 was already grey "
+                                 "or kept on purpose", 14, NAVY, True)
+    text(slide, L, 6.12, W, 0.35, "e.g. own vs total material 0.99 (grey); move number vs total material −0.92 "
+                                 "(both kept: time in the game vs how simple the position is)", 12, GREY)
+    notes(slide, "How we found the amber ones. For every pair of number features we computed Spearman's rank "
+                 "correlation on the same moves. Two features with 0.9 or more sort the moves almost the same way, "
+                 "so one of them is enough. Going from the strongest pair down, we cut the one that tells less "
+                 "about blunders, by the mutual information of the previous slide. All seven are Stockfish "
+                 "features, because the Stockfish round may cut only Stockfish features: the best move's win "
+                 "chance repeats the win chance from the file, the 3rd and 4th worst moves repeat their "
+                 "neighbours, and so on. The 2nd worst move first beat the 3rd worst and then lost to the worst "
+                 "move. Without Stockfish no pair was left: own and opponent's material were already grey, and "
+                 "move number and total material are both kept on purpose.")
 
 
 def slide_backup_ranges(prs):
@@ -823,6 +1055,9 @@ def main():
     slide_selection(prs)
     slide_designs(prs)
     slide_known_before(prs)
+    slide_stockfish_move(prs)
+    slide_stockfish_question(prs)
+    slide_stockfish_why(prs)
     slide_features(prs)
     slide_engine_pca(prs)
     slide_transformation(prs)
@@ -835,6 +1070,8 @@ def main():
     slide_balanced_vs_stratified(prs)
     slide_results(prs)
     slide_thanks(prs)
+    slide_backup_weak(prs)
+    slide_backup_redundant(prs)
     slide_backup_ranges(prs)
     slide_backup_scores(prs)
     slide_backup_curves(prs)
